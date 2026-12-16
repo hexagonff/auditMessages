@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Manrope Variable", sans-serif;
+  --color-ink: #172138;
+  --color-muted: #526179;
+  --color-accent: #e45125;
+}
+
+body {
+  color: var(--color-ink);
+  background: #f5f7fb;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid #485cc2;
+  outline-offset: 4px;
+}
+
+.link {
+  @apply flex items-center gap-2 text-sm font-bold text-muted hover:text-ink;
+}
+
+.action {
+  @apply inline-flex min-h-13 items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-5 py-3 font-bold hover:border-slate-500 disabled:opacity-60;
+}
+
+.primary {
+  @apply border-ink bg-ink text-white hover:bg-slate-700;
+}
+
+.receipt {
+  position: relative;
+  width: min(94%, 22rem);
+  margin: 0 auto;
+  padding: 2rem;
+  background: white;
+  filter: drop-shadow(0 14px 18px #2c43621c);
+  transform: rotate(4deg);
+}
+
+.receipt::after,
+.receipt::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 -9px;
+  height: 10px;
+  background:
+    linear-gradient(135deg, white 50%, transparent 51%) 0 0 / 18px 100%,
+    linear-gradient(-135deg, white 50%, transparent 51%) 0 0 / 18px 100%;
+}
+
+.receipt::before {
+  inset: -9px 0 auto;
+  transform: scaleY(-1);
+}
+
+.stamp {
+  display: inline-block;
+  transform: rotate(-9deg);
+  padding: 0.2rem 0.85rem;
+  color: #c94318;
+  font-size: 1.2rem;
+  font-weight: 800;
+  border: 2px solid currentColor;
+  border-radius: 0.3rem;
+}
+
+@media (width < 40rem) {
+  .action {
+    width: 100%;
+  }
+  .receipt {
+    padding: 1.4rem;
+    transform: rotate(2deg);
+  }
+}
