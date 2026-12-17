@@ -12,7 +12,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('не делает запросов без согласия и не повторяет распознавание после сбоя', async () => {
+it('не отправляет данные без согласия и разрешает повторный подбор после сбоя', async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 503 }))
   vi.stubGlobal('fetch', fetch)
   const session = new Session()
@@ -30,8 +30,36 @@ it('не делает запросов без согласия и не повт�
   expect(session.remaining).toBe(budget)
   expect(fetch).not.toHaveBeenCalled()
   await expect(session.map(fields, true)).rejects.toThrow('недоступен')
-  await expect(session.map(fields, true)).rejects.toThrow('Лимит')
+  await expect(session.map(fields, false)).rejects.toThrow('согласие')
   expect(fetch).toHaveBeenCalledTimes(1)
+  const mapping = { text: 0, sender: 1, time: 2, chat: -1, id: -1 }
+  fetch.mockResolvedValueOnce(Response.json(mapping))
+  expect(await session.map(fields, true)).toEqual(mapping)
+  expect(session.remaining).toBe(budget - 2)
+})
+
+it('подбирает поля заново для текущей таблицы и начинает новую загрузку с полным бюджетом', async () => {
+  const mapping = { text: 0, sender: 1, time: 2, chat: -1, id: -1 }
+  const fetch = vi.fn(async (_url: string, init: RequestInit) =>
+    Response.json({
+      ...mapping,
+      chat: JSON.parse(String(init.body)).fields.length === 4 ? 3 : -1,
+    }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const first = new Session()
+  const other: Sample = [...fields, { hint: 'chat id', types: ['number', 'number'], distinct: 1 }]
+  expect(await first.map(fields, true)).toEqual(mapping)
+  expect(await first.map(other, true)).toEqual({ ...mapping, chat: 3 })
+  for (let i = 2; i < budget; i++) await first.map(fields, true)
+  await expect(first.map(fields, true)).rejects.toThrow('Лимит')
+  await expect(first.analyze(fragment, true)).rejects.toThrow('Лимит')
+  expect(fetch).toHaveBeenCalledTimes(budget)
+  const next = new Session()
+  expect(next.id).not.toBe(first.id)
+  expect(next.remaining).toBe(budget)
+  expect(await next.map(fields, true)).toEqual(mapping)
+  expect(next.remaining).toBe(budget - 1)
 })
 
 const verdict = {

@@ -1,6 +1,6 @@
 import { budget } from '../../shared/ai.ts'
 
-export type Counters = { expires: number; count: number; mapped: boolean }
+export type Counters = { expires: number; count: number }
 type Storage = {
   get(key: string): Promise<Counters | undefined>
   put(key: string, value: Counters): Promise<void>
@@ -20,9 +20,9 @@ export function consume(
   const usage =
     previous && previous.expires > now
       ? previous
-      : { expires: now + (global ? 60000 : 3600000), count: 0, mapped: false }
-  if (usage.count >= (global ? 10 : budget) || (path === '/normalize' && usage.mapped)) return
-  return { ...usage, count: usage.count + 1, mapped: usage.mapped || path === '/normalize' }
+      : { expires: now + (global ? 60000 : 3600000), count: 0 }
+  if (usage.count >= (global ? 10 : budget)) return
+  return { expires: usage.expires, count: usage.count + 1 }
 }
 
 // Один объект на случайный идентификатор сессии, ещё один на общий лимит.

@@ -42,17 +42,15 @@ export function batches<T extends { fragment: Fragment }>(rows: T[], remaining =
 export class Session {
   readonly id = crypto.randomUUID?.() ?? ''
   remaining = budget
-  mapped = false
   private active?: AbortController
   cancel() {
     this.active?.abort()
   }
 
   private async send(route: 'normalize' | 'analyze', body: unknown, timeout = 30000) {
-    if (!this.remaining || (route === 'normalize' && this.mapped)) throw new Error(quota)
+    if (!this.remaining) throw new Error(quota)
     if (this.active) throw new Error('Дождитесь завершения запроса.')
     this.remaining--
-    if (route === 'normalize') this.mapped = true
     const controller = new AbortController()
     this.active = controller
     const timer = setTimeout(() => controller.abort(), timeout)

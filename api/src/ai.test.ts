@@ -157,17 +157,23 @@ it('отклоняет чужие номера, отсутствие подтв�
   limited.run.mockRejectedValueOnce(Object.assign(new Error(), { status: 429 }))
   expect((await limited.send()).status).toBe(429)
 })
-it('проверяет поля и разрешает одно распознавание в общем бюджете', async () => {
+it('проверяет согласие на каждый подбор полей и учитывает повторы в общем бюджете', async () => {
   const { send, run } = harness()
   run.mockResolvedValueOnce({ response: mapping })
   expect(await (await send({}, 'normalize')).json()).toEqual(mapping)
+  expect((await send({ consent: false }, 'normalize')).status).toBe(400)
+  const updated = { ...mapping, sender: 0, text: 1 }
+  run.mockResolvedValueOnce({ response: updated })
+  expect(await (await send({}, 'normalize')).json()).toEqual(updated)
+  for (let i = 2; i < budget; i++) expect((await send()).status).toBe(200)
   expect((await send({}, 'normalize')).status).toBe(429)
-  for (let i = 1; i < budget; i++) expect((await send()).status).toBe(200)
   expect((await send()).status).toBe(429)
   expect(run).toHaveBeenCalledTimes(budget)
   const other = harness()
   other.run.mockResolvedValueOnce({ response: { ...mapping, id: 10 } })
   expect((await other.send({}, 'normalize')).status).toBe(502)
+  other.run.mockResolvedValueOnce({ response: mapping })
+  expect(await (await other.send({}, 'normalize')).json()).toEqual(mapping)
 })
 it('сдерживает серию обращений с новыми идентификаторами', async () => {
   const { send, run } = harness()

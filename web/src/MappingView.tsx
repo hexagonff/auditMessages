@@ -1,6 +1,6 @@
 import { ArrowLeft, WandSparkles } from 'lucide-react'
 import { useState } from 'react'
-import type { Mapping } from '../../shared/ai'
+import { budget, type Mapping } from '../../shared/ai'
 import type { Session } from './aiClient'
 import { remember } from './cache'
 import { DialogPreview } from './DialogPreview'
@@ -35,22 +35,33 @@ function Fields({
   const [rule, setRule] = useState(choice.rule)
   const [data, setData] = useState<Dataset>()
   const [consent, setConsent] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [source, setSource] = useState(
-    choice.saved
-      ? 'Нашли сохранённые настройки. Проверьте поля.'
-      : 'Проверьте соответствие полей по примерам из файла.',
-  )
+  const [pending, setPending] = useState<'ai' | 'apply'>()
+  const busy = !!pending
+  const [requested, setRequested] = useState(false)
+  const [error, setError] = useState<{ ai: boolean; message: string }>()
+  const [suggestionNote, setSuggestionNote] = useState('')
   const [saved, setSaved] = useState(true)
   async function submit(ai: boolean) {
-    setBusy(true)
-    setError('')
+    if (busy) return
+    setPending(ai ? 'ai' : 'apply')
+    setConsent(false)
+    setError(undefined)
     try {
-      if (ai && choice.sample) {
+      if (ai) {
+        if (!choice.sample || !consent) return
+        setRequested(true)
+        setSuggestionNote('')
         const suggestion = await session.map(choice.sample, consent)
-        setRule(await task.run('check', { index, rule: suggestion }))
-        setSource('ИИ предложил поля. Сверьте результат с примерами.')
+        const checked = await task.run('check', { index, rule: suggestion })
+        const same = (Object.keys(labels) as Array<keyof Mapping>).every(
+          (field) => checked[field] === rule[field],
+        )
+        setRule(checked)
+        setSuggestionNote(
+          same
+            ? 'ИИ предложил те же поля. При необходимости измените их вручную.'
+            : 'ИИ предложил поля. Сверьте результат с примерами.',
+        )
       } else {
         const result = await task.run('apply', { index, rule })
         setSaved(await remember(choice.key, rule))
@@ -58,9 +69,9 @@ function Fields({
         window.scrollTo(0, 0)
       }
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Проверьте поля.')
+      setError({ ai, message: error instanceof Error ? error.message : 'Проверьте поля.' })
     } finally {
-      setBusy(false)
+      setPending(undefined)
     }
   }
   if (data)
@@ -82,8 +93,10 @@ function Fields({
         Закрыть и очистить
       </button>
       <h1 className="title mt-5">Какие поля содержат сообщения?</h1>
-      <p className="my-3 text-muted" role="status">
-        {source}
+      <p className="my-3 text-muted">
+        {choice.saved && !requested
+          ? 'Нашли сохранённые настройки. Проверьте поля по примерам из этого файла.'
+          : 'Проверьте соответствие полей по примерам из файла.'}
       </p>
       {choices.length > 1 && (
         <label className="field mb-4">
@@ -132,40 +145,55 @@ function Fields({
               </tbody>
             </table>
           </div>
-          {choice.sample && !choice.saved && !session.mapped ? (
+          {choice.sample ? (
             <div className="mt-6 border-t border-dashed border-slate-300 pt-5">
-              <h2 className="font-bold">Помочь с незнакомыми полями?</h2>
+              <h2 className="font-bold">Подбор полей с ИИ</h2>
               <p className="note my-2">
                 Cloudflare Workers AI получит подсказки из заголовков, вложенность полей, типы и
                 схему повторов значений в {Math.min(5, choice.total)} строках с начала и конца
                 таблицы. Содержимое ячеек останется здесь.
               </p>
+              <p className="mb-3 text-sm font-semibold">
+                {session.remaining || pending === 'ai'
+                  ? `Осталось запросов — ${session.remaining} из ${budget}. Каждый подбор расходует один запрос из общего лимита.`
+                  : 'Лимит запросов для этого файла исчерпан. Поля можно изменить вручную.'}
+              </p>
               <label className="check">
                 <input
                   type="checkbox"
                   checked={consent}
-                  disabled={busy}
+                  disabled={busy || !session.remaining}
                   onChange={(e) => setConsent(e.target.checked)}
                 />
                 Разрешаю отправить описание полей для сопоставления
               </label>
               <button
                 type="button"
-                disabled={!consent || busy}
+                disabled={!consent || busy || !session.remaining}
                 onClick={() => submit(true)}
                 className="action mt-4"
               >
                 <WandSparkles size={18} />
-                Подобрать с ИИ · 1 запрос
+                {pending === 'ai'
+                  ? 'Подбираем поля…'
+                  : choice.saved || requested
+                    ? 'Подобрать с ИИ заново'
+                    : 'Подобрать с ИИ'}
               </button>
+              {suggestionNote && (
+                <p className="mt-3 text-sm font-semibold text-emerald-800" role="status">
+                  {suggestionNote}
+                </p>
+              )}
+              {error?.ai && (
+                <p role="alert" className="mt-3 text-sm font-bold text-red-800">
+                  {error.message}
+                </p>
+              )}
             </div>
           ) : (
             <p className="note mt-4">
-              {choice.saved
-                ? 'Повторный запрос ИИ не нужен.'
-                : session.mapped
-                  ? 'Запрос на распознавание уже использован. Можно изменить поля вручную.'
-                  : 'Для ИИ нужно от двух строк и до 32 столбцов. Выберите поля вручную.'}
+              Для ИИ нужно от двух строк и до 32 столбцов. Выберите поля вручную.
             </p>
           )}
         </section>
@@ -176,7 +204,11 @@ function Fields({
               <select
                 value={rule[field]}
                 disabled={busy}
-                onChange={(e) => setRule({ ...rule, [field]: Number(e.target.value) })}
+                onChange={(e) => {
+                  setRule({ ...rule, [field]: Number(e.target.value) })
+                  setSuggestionNote('')
+                  setError(undefined)
+                }}
               >
                 <option value={-1}>
                   {field === 'chat'
@@ -205,13 +237,13 @@ function Fields({
             disabled={busy}
             onClick={() => submit(false)}
           >
-            {busy ? 'Проверяем…' : 'Проверить диалоги'}
+            {pending === 'apply' ? 'Проверяем…' : 'Проверить диалоги'}
           </button>
         </section>
       </div>
-      {error && (
+      {error && !error.ai && (
         <p role="alert" className="mt-4 font-bold text-red-800">
-          {error}
+          {error.message}
         </p>
       )}
     </section>
