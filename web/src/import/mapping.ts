@@ -131,11 +131,12 @@ export function normalize(table: Table, rule: Mapping): Dataset {
     )
   const groups = new Map<string, { dialog: Dialog; senders: Set<string>; ids: Set<string> }>()
   let skipped = table.skipped
-  for (const [index, row] of table.rows.entries()) {
+  for (const row of table.rows) {
     const chatId = rule.chat < 0 ? 'single' : row[rule.chat]?.trim()
     const result = messageSchema.safeParse({
       chatId,
-      id: rule.id < 0 ? String(index + 1) : row[rule.id]?.trim(),
+      id:
+        rule.id < 0 ? String((groups.get(chatId ?? '')?.ids.size ?? 0) + 1) : row[rule.id]?.trim(),
       senderId: row[rule.sender]?.trim(),
       senderRole: 'unknown',
       text: row[rule.text],

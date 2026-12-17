@@ -1,7 +1,6 @@
 import Papa from 'papaparse'
 import { maxFields } from '../../../shared/ai'
 import { previewTelegram } from './telegram'
-import { excelRows } from './xlsx'
 
 export type Table = {
   name: string
@@ -28,7 +27,7 @@ function sheet(lines: string[][], excel: boolean): Table {
     (row) => row.length === headers.length || (excel && row.length < headers.length),
   )
   return {
-    name: excel ? 'Excel · sheet1' : 'CSV',
+    name: excel ? 'Excel · первый лист' : 'CSV',
     headers,
     rows: valid,
     skipped: rows.length - valid.length,
@@ -109,6 +108,7 @@ export async function readSource(file: File): Promise<Table[] | Dataset> {
   if (file.size > 5 * 1024 * 1024) throw new Error('Выберите файл размером до 5 МБ.')
   if (/\.xlsx$/i.test(file.name)) {
     try {
+      const { excelRows } = await import('./xlsx')
       return [sheet(excelRows(new Uint8Array(await file.arrayBuffer())), true)]
     } catch {
       throw new Error(

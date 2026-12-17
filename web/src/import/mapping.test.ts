@@ -1,5 +1,6 @@
-import { strToU8, zipSync } from 'fflate'
+import { zipSync } from 'fflate'
 import { expect, it } from 'vitest'
+import { utils, write } from 'xlsx'
 import { checkMapping, describe, guess, normalize, timestamp } from './mapping'
 import { jsonTables, readSource } from './tables'
 import { excelRows } from './xlsx'
@@ -45,14 +46,17 @@ it('разбирает CSV с кавычками и переводами стр�
   expect(timestamp('1770000000')).toBe(timestamp('1770000000000'))
 })
 it('читает значения и общие строки Excel, исключает формулы', async () => {
-  const xml = `<worksheet><sheetData>
-  <row><c t="inlineStr"><is><t>sender</t></is></c><c t="inlineStr"><is><t>text</t></is></c><c t="inlineStr"><is><t>date</t></is></c></row>
-  <row><c r="A2" t="s"><v>0</v></c><c t="inlineStr"><is><t>Тест</t></is></c><c><v>46023.5</v></c></row>
-  <row><c t="s"><v>0</v></c><c><f>1+2</f><v>3</v></c><c><v>46023</v></c></row></sheetData></worksheet>`
-  const bytes = zipSync({
-    'xl/worksheets/sheet1.xml': strToU8(xml),
-    'xl/sharedStrings.xml': strToU8('<sst><si><t>клиент</t></si></sst>'),
-  })
+  const book = utils.book_new()
+  const sheet = utils.aoa_to_sheet([
+    ['sender', 'text', 'date'],
+    ['клиент', 'Тест', 46023.5],
+    ['клиент', '', 46023],
+  ])
+  sheet.B3 = { t: 'n', v: 3, f: '1+2' }
+  utils.book_append_sheet(book, sheet, 'Чат')
+  utils.book_append_sheet(book, utils.aoa_to_sheet([['пропуск']]), 'Лист 2')
+  const bytes = write(book, { type: 'array', bookType: 'xlsx', compression: true, bookSST: true })
+  expect(excelRows(new Uint8Array(bytes))[0]).toEqual(['sender', 'text', 'date'])
   const tables = await readSource(new File([new Uint8Array(bytes)], 'test.xlsx'))
   if (!Array.isArray(tables) || !tables[0]) throw new Error()
   const data = normalize(tables[0], guess(tables[0].headers))
