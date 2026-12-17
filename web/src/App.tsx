@@ -23,6 +23,7 @@ type State =
       source: Jobs['read']['output']
       task: ImportTask
       session: Session
+      isDemo: boolean
     }
 
 export default function App() {
@@ -45,7 +46,7 @@ export default function App() {
     worker.current = task
     try {
       const source = await task.run('read', file)
-      setState({ mode: 'preview', source, task, session: new Session(file === 'demo') })
+      setState({ mode: 'preview', source, task, session: new Session(), isDemo: file === 'demo' })
     } catch (error) {
       task.stop()
       setState({ mode: 'error', error: error instanceof Error ? error.message : 'Ошибка чтения.' })
@@ -82,9 +83,9 @@ export default function App() {
         </button>
       </header>
       <main className="my-auto py-8 has-[.confirm-account]:mx-auto has-[.confirm-account]:w-full has-[.confirm-account]:max-w-3xl">
-        {state.mode === 'preview' && state.session.demo && (
+        {state.mode === 'preview' && state.isDemo && (
           <p className="mb-5 text-sm font-bold text-indigo-700">
-            Демо-файл · Примеры чатов и ответов ИИ без расхода квоты.
+            Демо-файл · Чаты вымышленные. Запросы к ИИ расходуют квоту.
           </p>
         )}
         {state.mode === 'preview' ? (
@@ -192,7 +193,7 @@ export default function App() {
           <ShieldCheck aria-hidden size={19} className="shrink-0" /> Файл остаётся в браузере. ИИ
           получает только то, что вы подтвердите.
         </p>
-        {state.mode === 'preview' && !state.session.demo && (
+        {state.mode === 'preview' && (
           <p>
             При закрытии удаляем переписку. Сохранённые правила и оценки можно удалить на главной.
           </p>

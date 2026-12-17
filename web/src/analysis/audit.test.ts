@@ -45,22 +45,22 @@ it('учитывает весь день от полуночи до послед
       text: 'Тест',
     })),
   })
-  expect(await inspect(day, 0, 'B', { from: '2026-02-02', to: '2026-02-02' }, true)).toMatchObject({
+  expect(await inspect(day, 0, 'B', { from: '2026-02-02', to: '2026-02-02' })).toMatchObject({
     ids: ['2', '3'],
     waits: [1440],
   })
 })
 it('считает время от первой реплики до ответа вместе с ночью и проверяет роли', async () => {
-  const result = await inspect(dialog, 0, 'B', defaults, true)
+  const result = await inspect(dialog, 0, 'B', defaults)
   expect(result).toMatchObject({
     waits: [930],
     ids: ['1', '2', '3', '4', '5'],
   })
-  expect(await inspect(dialog, 0, 'B', { ...defaults, from: '2026-02-03' }, true)).toMatchObject({
+  expect(await inspect(dialog, 0, 'B', { ...defaults, from: '2026-02-03' })).toMatchObject({
     ids: ['3', '4', '5'],
     waits: [],
   })
-  expect(await inspect(dialog, 0, 'B', { ...defaults, to: '2026-02-01' }, true)).toBeUndefined()
+  expect(await inspect(dialog, 0, 'B', { ...defaults, to: '2026-02-01' })).toBeUndefined()
   await expect(inspect(dialog, 0, 'C', defaults)).rejects.toThrow('роли')
   await expect(inspect(dialog, 0, null, defaults)).rejects.toThrow('роли')
 })
@@ -76,13 +76,13 @@ it('готовит к проверке и обычный диалог с быс�
       text,
     })),
   })
-  expect(await inspect(chat, 0, 'B', defaults, true)).toMatchObject({
+  expect(await inspect(chat, 0, 'B', defaults)).toMatchObject({
     waits: [1],
     fragment: [{ role: 'client' }, { role: 'business' }, { role: 'client' }],
   })
   const single = conversation(1, 'Спасибо!')
   for (const business of ['A', null]) {
-    expect(await inspect(single, 1, business, defaults, true)).toMatchObject({
+    expect(await inspect(single, 1, business, defaults)).toMatchObject({
       waits: [],
       fragment: [{ id: 1, text: 'Спасибо!', role: business ? 'business' : 'client' }],
     })
@@ -140,7 +140,7 @@ it('исключает чат из 51 сообщения из расчётов, 
   expect(await inspect(long, 0, 'B', { ...defaults, to: '2026-02-01' })).toBeUndefined()
 })
 it('не записывает молчание, покупку и неопределённые исходы в потери', async () => {
-  const item = await inspect(dialog, 0, 'B', defaults, true)
+  const item = await inspect(dialog, 0, 'B', defaults)
   if (!item) throw new Error()
   expect(isRisk(item)).toBe(false)
   const lost = { ...item, decision }
@@ -166,5 +166,4 @@ it('маскирует контакты в копии и сверяет кеш �
   const changed = structuredClone(dialog)
   changed.messages.pop()
   expect((await inspect(changed, 0, 'B', defaults))?.cached).toBeUndefined()
-  expect((await inspect(dialog, 0, 'B', defaults, true))?.decision).toBeUndefined()
 })

@@ -10,11 +10,10 @@ let tables: Table[] = []
 let data: Dataset | undefined
 let telegramFile: File | undefined
 let original: Dataset | undefined
-let demo = false
 
 async function preview(table: Table): Promise<Choice> {
-  const key = demo ? '' : await keyFor('mapping', [table.name, table.headers])
-  const cached = mappingSchema.safeParse(key ? await lookup(key) : undefined)
+  const key = await keyFor('mapping', [table.name, table.headers])
+  const cached = mappingSchema.safeParse(await lookup(key))
   let rule = guess(table.headers)
   let saved = false
   if (cached.success) {
@@ -40,7 +39,6 @@ async function preview(table: Table): Promise<Choice> {
 type Job = { [K in keyof Jobs]: { method: K; input: Jobs[K]['input'] } }[keyof Jobs]
 async function run(job: Job) {
   if (job.method === 'read') {
-    demo = job.input === 'demo'
     const file = job.input === 'demo' ? demoFile() : job.input
     const source = await readSource(file)
     if (Array.isArray(source)) {
@@ -66,7 +64,7 @@ async function run(job: Job) {
     for (const [index, business] of job.input.selection) {
       const dialog = data?.dialogs[index]
       if (!dialog) throw new Error('Проверьте выбор диалогов.')
-      const result = await inspect(dialog, index, business, job.input.settings, demo)
+      const result = await inspect(dialog, index, business, job.input.settings)
       if (!result) continue
       findings.push(result)
     }

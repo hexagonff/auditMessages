@@ -23,7 +23,6 @@ function outcome(f: Finding) {
 }
 
 export function Report({ initial, dialogs, selection, session, skipped, back, onReset }: Props) {
-  const { demo } = session
   const [results, setResults] = useState(() => initial.filter((item) => !item.tooLong))
   const tooLong = initial.filter((item) => item.tooLong)
   const [ticket, setTicket] = useState('')
@@ -79,12 +78,10 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
       for (const [i, batch] of requests.entries()) {
         if (stopped.current) break
         setProgress({ current: i + 1, total: requests.length })
-        const decisions = demo
-          ? (await import('./import/demoAudit')).demoResults(batch, dialogs)
-          : await session.analyzeBatch(
-              batch.map((row) => row.fragment),
-              consent,
-            )
+        const decisions = await session.analyzeBatch(
+          batch.map((row) => row.fragment),
+          consent,
+        )
         if (stopped.current) break
         skippedResults += batch.length - decisions.size
         const updates = new Map<number, Finding>()
@@ -93,7 +90,7 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
           const row = batch[position]
           if (!row) continue
           updates.set(row.index, { ...row, decision })
-          if (!demo) writes.push(remember(row.key, decision))
+          writes.push(remember(row.key, decision))
         }
         setResults((previous) => previous.map((f) => updates.get(f.index) ?? f))
         if ((await Promise.all(writes)).includes(false)) saved = false
@@ -102,9 +99,7 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
         setNotice(
           [
             skippedResults
-              ? demo
-                ? `Диалогов без подходящего примера — ${skippedResults}. Проверьте поля и убедитесь, что за бизнес отвечает «Цветочная».`
-                : `Диалогов без подтверждённой оценки — ${skippedResults}. Автоматически повторять запросы не будем.`
+              ? `Диалогов без подтверждённой оценки — ${skippedResults}. Автоматически повторять запросы не будем.`
               : '',
             saved ? '' : 'Не все оценки удалось сохранить. Они доступны до закрытия.',
           ]
@@ -289,36 +284,25 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
                         ))}
                       </select>
                     </label>
-                    {!demo && (
-                      <p className="mt-3 font-bold">
-                        Запросов к ИИ — {requests.length} из {session.remaining}
-                      </p>
-                    )}
+                    <p className="mt-3 font-bold">
+                      Запросов к ИИ — {requests.length} из {session.remaining}
+                    </p>
                     {available < queue.length && (
                       <p className="mt-2 text-sm text-amber-900">
                         В оставшийся лимит запросов помещается {available} из {queue.length}{' '}
                         диалогов.
                       </p>
                     )}
-                    {demo ? (
-                      <p className="note mt-3">
-                        В демо покажем примеры оценок выбранных чатов. Данные останутся в браузере,
-                        запросы не спишутся.
-                      </p>
-                    ) : (
-                      <p className="note mt-3">
-                        Для оценки исходов и причин отказа Cloudflare Workers AI получит все
-                        сообщения за выбранный период из показанных чатов с ролями и временными
-                        номерами. До {messageLength} символов из каждой реплики. Лимит —{' '}
-                        {fragmentSize} сообщений на чат и до {batchSize} чатов на запрос в
-                        зависимости от объёма текста. Проверьте фрагменты — автоматическая обработка
-                        может пропустить имена и контакты. Оценки сохраняются в браузере.
-                      </p>
-                    )}
+                    <p className="note mt-3">
+                      Для оценки исходов и причин отказа Cloudflare Workers AI получит все сообщения
+                      за выбранный период из показанных чатов с ролями и временными номерами. До{' '}
+                      {messageLength} символов из каждой реплики. Лимит — {fragmentSize} сообщений
+                      на чат и до {batchSize} чатов на запрос в зависимости от объёма текста.
+                      Проверьте фрагменты — автоматическая обработка может пропустить имена и
+                      контакты. Оценки сохраняются в браузере.
+                    </p>
                     <details className="my-3 text-sm">
-                      <summary>
-                        {demo ? 'Проверить фрагменты' : 'Проверить отправляемые фрагменты'}
-                      </summary>
+                      <summary>Проверить отправляемые фрагменты</summary>
                       <div className="max-h-72 overflow-auto">
                         {selected.map((row) => (
                           <div
@@ -344,9 +328,7 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
                         checked={consent}
                         onChange={(e) => setConsent(e.target.checked)}
                       />
-                      {demo
-                        ? 'Использовать показанные фрагменты для пробного анализа'
-                        : 'Разрешаю отправить показанные фрагменты для анализа'}
+                      Разрешаю отправить показанные фрагменты для анализа
                     </label>
                     <button
                       type="button"

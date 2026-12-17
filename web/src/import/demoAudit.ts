@@ -1,18 +1,11 @@
-import { type Decision, supported } from '../../../shared/ai'
-import type { Finding } from '../analysis/audit'
 import { demo } from './demo'
-import type { Dialog } from './tables'
 
 type Example = {
   name: string
   client: string
   wait: number
   lines: string[]
-  reason: string
-  evidence: number[]
-} & ({ outcome: 'lost'; category: string; refusal: string } | { outcome: 'won' | 'unknown' })
-
-const eveningDelivery = 'Нет вечерней доставки'
+}
 
 // Первый диалог совпадает с примером на главной. В остальных реплики чередуются с клиента.
 const examples: Example[] = [
@@ -27,11 +20,6 @@ const examples: Example[] = [
       'Курьер заканчивает в 17:00. Может, оставить у соседей?',
       'Там никого не будет. Раз вечером не привезёте, я не буду заказывать.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'Раз вечером не привезёте, я не буду заказывать',
-    reason: 'На даче смогут принять букет только к восьми вечера. Курьер работает до пяти.',
-    evidence: [3, 4, 5],
   },
   {
     name: 'Букет в подарок',
@@ -43,11 +31,6 @@ const examples: Example[] = [
       'Мне слишком рано. Отмените заказ.',
       'Хорошо, отменили.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'Отмените заказ',
-    reason: 'Покупательница отменила заказ, потому что доставить подарок вечером нельзя.',
-    evidence: [1, 2, 3],
   },
   {
     name: 'Розы на годовщину',
@@ -61,9 +44,6 @@ const examples: Example[] = [
       'Оплатил, буду в шесть.',
       'Деньги пришли, ждём вас!',
     ],
-    outcome: 'won',
-    reason: 'Магазин подтвердил получение оплаты.',
-    evidence: [5, 6],
   },
   {
     name: 'Корзина для юбилея',
@@ -75,11 +55,6 @@ const examples: Example[] = [
       'Слишком дорого, отказываюсь от заказа.',
       'Поняли, спасибо за ответ.',
     ],
-    outcome: 'lost',
-    category: 'Цена',
-    refusal: 'отказываюсь от заказа',
-    reason: 'Цена корзины оказалась выше бюджета.',
-    evidence: [2, 3],
   },
   {
     name: 'Букет после спектакля',
@@ -91,20 +66,12 @@ const examples: Example[] = [
       'Днём там цветы не принимают. Без доставки к концу спектакля от заказа откажусь.',
       'Понимаю. Тогда бронь снимаю.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'Без доставки к концу спектакля от заказа откажусь',
-    reason: 'Букет нужен к концу спектакля в 21:00, а в это время курьер уже не работает.',
-    evidence: [1, 2, 3],
   },
   {
     name: 'Открытка к букету',
     client: 'Данил',
     wait: 7,
     lines: ['Можно вложить открытку?', 'Да, подпишем от руки.', 'А фото перед отправкой пришлёте?'],
-    outcome: 'unknown',
-    reason: 'Клиент попросил фотографию. Решение о покупке неизвестно.',
-    evidence: [3],
   },
   {
     name: 'Свадебные каллы',
@@ -116,11 +83,6 @@ const examples: Example[] = [
       'Нужны именно каллы, тогда не беру.',
       'Понимаю, бронь снимаю.',
     ],
-    outcome: 'lost',
-    category: 'Нет нужных цветов',
-    refusal: 'тогда не беру',
-    reason: 'Каллы закончились, предложенная замена не подошла.',
-    evidence: [2, 3],
   },
   {
     name: 'Цветы в ресторан',
@@ -133,12 +95,6 @@ const examples: Example[] = [
       'Последняя доставка в 17:00. После этого только самовывоз.',
       'Сама забрать не смогу. Тогда отмените, пожалуйста, нужен курьер вечером.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'отмените, пожалуйста, нужен курьер вечером',
-    reason:
-      'Зал открывают после последней доставки, а забрать букеты самостоятельно клиентка не может.',
-    evidence: [3, 4, 5],
   },
   {
     name: 'Композиция в офис',
@@ -150,9 +106,6 @@ const examples: Example[] = [
       'Отлично, оплатил по ссылке.',
       'Оплата прошла, курьер будет к обеду.',
     ],
-    outcome: 'won',
-    reason: 'Оплата прошла, магазин уточнил время доставки.',
-    evidence: [3, 4],
   },
   {
     name: 'Сюрприз для сестры',
@@ -163,12 +116,6 @@ const examples: Example[] = [
       'У нас доставка только до 17:00. Можем отвезти ей на работу.',
       'На работу нельзя. Если вечером не доставляете, тогда не беру.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'Если вечером не доставляете, тогда не беру',
-    reason:
-      'Получательница вернётся домой только после семи вечера, когда доставка уже закончится.',
-    evidence: [1, 2, 3],
   },
   {
     name: 'Гирлянда для зала',
@@ -182,11 +129,6 @@ const examples: Example[] = [
       'Тогда заказ снимаю, днём принять гирлянду некому.',
       'Хорошо, отменили.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'заказ снимаю, днём принять гирлянду некому',
-    reason: 'Монтаж начинается в 19:00. Магазин не может привезти гирлянду к этому времени.',
-    evidence: [3, 4, 5],
   },
   {
     name: 'Букет для учителя',
@@ -198,9 +140,6 @@ const examples: Example[] = [
       'Беру, деньги перевела.',
       'Платёж получили, букет готов.',
     ],
-    outcome: 'won',
-    reason: 'Покупательница выбрала букет в пределах бюджета и оплатила его.',
-    evidence: [2, 3, 4],
   },
   {
     name: 'Букет в гостиницу',
@@ -211,11 +150,6 @@ const examples: Example[] = [
       'Доставляем до пяти. Оставить на стойке регистрации?',
       'До заселения они не принимают посылки. Раз нельзя доставить вечером, заказ отменяю.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'Раз нельзя доставить вечером, заказ отменяю',
-    reason: 'Гостиница примет цветы только после заселения в 20:00. Вечерней доставки нет.',
-    evidence: [1, 2, 3],
   },
   {
     name: 'Сюрприз после тренировки',
@@ -228,11 +162,6 @@ const examples: Example[] = [
       'Вечером мы не развозим. Днём удобно будет получить?',
       'Нет, до вечера я за городом. Тогда заказывать не буду.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'Тогда заказывать не буду',
-    reason: 'Клиенту нужны цветы к 20:30. Магазин предлагает только дневную доставку.',
-    evidence: [3, 4, 5],
   },
   {
     name: 'Цветы для съёмки',
@@ -245,9 +174,6 @@ const examples: Example[] = [
       'Без оплаты держим два часа.',
       'Сколько нужно внести для брони?',
     ],
-    outcome: 'unknown',
-    reason: 'Условия предоплаты остались неясными.',
-    evidence: [4, 5],
   },
   {
     name: 'Лилии для бабушки',
@@ -260,11 +186,6 @@ const examples: Example[] = [
       'Даже за доплату не получится, курьер заканчивает в пять.',
       'Жаль. Днём она на даче, придётся отказаться от заказа.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'придётся отказаться от заказа',
-    reason: 'Даже с доплатой доставить лилии после шести нельзя, а днём получательницы нет дома.',
-    evidence: [1, 2, 4, 5],
   },
   {
     name: 'Подписка на цветы',
@@ -276,11 +197,6 @@ const examples: Example[] = [
       'Дорого для меня, оформлять не буду.',
       'Спасибо, что сообщили.',
     ],
-    outcome: 'lost',
-    category: 'Цена',
-    refusal: 'оформлять не буду',
-    reason: 'Клиентка прямо отказалась от подписки из-за цены.',
-    evidence: [2, 3],
   },
   {
     name: 'Сухоцветы в вазу',
@@ -292,9 +208,6 @@ const examples: Example[] = [
       'Да, оплатил обе.',
       'Видим оплату. Забрать можно до восьми.',
     ],
-    outcome: 'won',
-    reason: 'Обе связки оплачены.',
-    evidence: [3, 4],
   },
   {
     name: 'Свидание у фонтана',
@@ -306,11 +219,6 @@ const examples: Example[] = [
       'В пять я ещё в офисе. Без вечерней доставки букет не беру, спасибо.',
       'Поняли, хорошего вечера!',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'Без вечерней доставки букет не беру',
-    reason: 'Курьер может приехать в парк только до конца рабочего дня клиента.',
-    evidence: [1, 2, 3],
   },
   {
     name: 'Букет без упаковки',
@@ -321,9 +229,6 @@ const examples: Example[] = [
       'Конечно. Какую ленту подобрать?',
       'Есть оливковая?',
     ],
-    outcome: 'unknown',
-    reason: 'Цвет ленты ещё не согласован.',
-    evidence: [2, 3],
   },
   {
     name: 'Композиция в кофейню',
@@ -336,11 +241,6 @@ const examples: Example[] = [
       'Сегодня доставить можем до пяти, вечером уже нет. Или завтра с девяти.',
       'Завтра начнём в семь. Отмените заказ, доставка нужна именно сегодня вечером.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'Отмените заказ, доставка нужна именно сегодня вечером',
-    reason: 'Композицию нужно доставить после закрытия кофейни в 20:00. Утром уже начнётся съёмка.',
-    evidence: [3, 4, 5],
   },
   {
     name: 'Ранункулюсы',
@@ -352,11 +252,6 @@ const examples: Example[] = [
       'Ждать не могу. Заказ отменяю.',
       'Хорошо, бронь снята.',
     ],
-    outcome: 'lost',
-    category: 'Нет нужных цветов',
-    refusal: 'Заказ отменяю',
-    reason: 'Нужных цветов нет в наличии, срок поставки не подходит.',
-    evidence: [2, 3],
   },
   {
     name: 'Подарок к ужину',
@@ -367,11 +262,6 @@ const examples: Example[] = [
       'Последний интервал с 16 до 17 часов. Вечером остаётся самовывоз.',
       'Я в другом городе. Без курьера вечером нет смысла, отменяйте.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'Без курьера вечером нет смысла, отменяйте',
-    reason: 'Покупатель в другом городе, а к началу ужина магазин доставку не предлагает.',
-    evidence: [1, 2, 3],
   },
   {
     name: 'Тюльпаны для мамы',
@@ -383,9 +273,6 @@ const examples: Example[] = [
       'Девять, оплату отправила.',
       'Получили, собираем!',
     ],
-    outcome: 'won',
-    reason: 'Магазин получил оплату за девять тюльпанов.',
-    evidence: [3, 4],
   },
   {
     name: 'Цветы для врача',
@@ -398,12 +285,6 @@ const examples: Example[] = [
       'В это время уже не доставляем, последний заказ привозим до пяти.',
       'Раньше врача нельзя отвлекать. Тогда не заказываем, спасибо.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'Тогда не заказываем',
-    reason:
-      'Передать цветы врачу можно только после приёма в 18:15, когда доставка уже закончилась.',
-    evidence: [3, 4, 5],
   },
   {
     name: 'Украшение витрины',
@@ -416,11 +297,6 @@ const examples: Example[] = [
       'За цветы и монтаж получится 12 000 ₽.',
       'У нас на это только 7000 ₽. Слишком дорого, оформлять не будем.',
     ],
-    outcome: 'lost',
-    category: 'Цена',
-    refusal: 'Слишком дорого, оформлять не будем',
-    reason: 'Украшение витрины стоит 12 000 ₽ при бюджете 7000 ₽.',
-    evidence: [4, 5],
   },
   {
     name: 'Розы к прилёту',
@@ -433,11 +309,6 @@ const examples: Example[] = [
       'Нет, вечерней доставки у нас нет.',
       'Тогда от букета откажусь, мне его негде хранить четыре часа.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'от букета откажусь',
-    reason: 'Клиенту нужна доставка к вечернему рейсу. Держать розы несколько часов негде.',
-    evidence: [2, 3, 4, 5],
   },
   {
     name: 'Орхидея в кашпо',
@@ -451,9 +322,6 @@ const examples: Example[] = [
       'Подходит, оплатила.',
       'Платёж получен, заказ упакован.',
     ],
-    outcome: 'won',
-    reason: 'После уточнения комплектации клиентка оплатила заказ.',
-    evidence: [4, 5, 6],
   },
   {
     name: 'Доставка на новоселье',
@@ -465,11 +333,6 @@ const examples: Example[] = [
       'Ключи им передают в семь. Если вечером доставки нет, снимайте заказ.',
       'Хорошо, сняли.',
     ],
-    outcome: 'lost',
-    category: eveningDelivery,
-    refusal: 'Если вечером доставки нет, снимайте заказ',
-    reason: 'Друзья получат ключи в 19:00, а магазин доставляет только до 17:00.',
-    evidence: [1, 2, 3],
   },
 ]
 
@@ -498,55 +361,4 @@ function demoChats() {
 export function demoFile() {
   const archive = { personal_information: { user_id: 2 }, chats: { list: demoChats() } }
   return new File([JSON.stringify(archive)], 'result.json', { type: 'application/json' })
-}
-
-// После смены полей номера диалогов могут измениться. Сверяем все реплики и их роли.
-export function demoResults(batch: Finding[], dialogs: Dialog[]) {
-  const chats = demoChats()
-  const results = new Map<number, Decision>()
-  for (const [position, row] of batch.entries()) {
-    const messages = dialogs[row.index]?.messages
-    if (!messages || messages.length !== row.fragment.length) continue
-    const index = chats.findIndex(
-      (chat) =>
-        chat.messages.length === messages.length &&
-        chat.messages.every(
-          (message, i) =>
-            message.text === messages[i]?.text &&
-            row.fragment[i]?.role === (message.from_id === 'user2' ? 'business' : 'client'),
-        ),
-    )
-    if (index < 0) continue
-    const decision = demoDecision(index)
-    if (supported(decision, row.fragment)) results.set(position, decision)
-  }
-  return results
-}
-
-function demoDecision(index: number): Decision {
-  if (index === 0)
-    return {
-      outcome: 'unknown',
-      category: 'Неясно',
-      reason: 'Клиент уточнил срок доставки. Исход заказа неизвестен.',
-      confidence: 0.91,
-      intent: 'Заказать пионы',
-      evidence: [3],
-    }
-  const example = examples[index - 1]
-  if (!example) throw new Error('Нет такого диалога в демо.')
-  return {
-    outcome: example.outcome,
-    category:
-      example.outcome === 'lost'
-        ? example.category
-        : example.outcome === 'won'
-          ? 'Покупка'
-          : 'Неясно',
-    refusal: example.outcome === 'lost' ? example.refusal : '',
-    reason: example.reason,
-    confidence: example.outcome === 'unknown' ? 0.8 : 0.96,
-    intent: example.name,
-    evidence: example.evidence,
-  }
 }

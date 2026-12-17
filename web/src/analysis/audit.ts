@@ -66,7 +66,6 @@ export async function inspect(
   index: number,
   business: string | null,
   settings: Settings,
-  demo = false,
 ): Promise<Finding | undefined> {
   if (
     dialog.participants.length > 2 ||
@@ -104,7 +103,6 @@ export async function inspect(
     })
     finding.ids.push(row.id)
   }
-  if (demo) return finding
   finding.key = await keyFor('decision', [rows, finding.fragment])
   const cached = decisionSchema.safeParse(await lookup(finding.key))
   if (cached.success && supported(cached.data, finding.fragment)) {

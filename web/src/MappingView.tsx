@@ -51,22 +51,20 @@ function Fields({
         if (!choice.sample || !consent) return
         setRequested(true)
         setSuggestionNote('')
-        const suggestion = session.demo ? choice.rule : await session.map(choice.sample, consent)
+        const suggestion = await session.map(choice.sample, consent)
         const checked = await task.run('check', { index, rule: suggestion })
         const same = (Object.keys(labels) as Array<keyof Mapping>).every(
           (field) => checked[field] === rule[field],
         )
         setRule(checked)
         setSuggestionNote(
-          session.demo
-            ? 'Подставили поля демо-файла. Сверьте их с примерами.'
-            : same
-              ? 'ИИ предложил те же поля. При необходимости измените их вручную.'
-              : 'ИИ предложил поля. Сверьте результат с примерами.',
+          same
+            ? 'ИИ предложил те же поля. При необходимости измените их вручную.'
+            : 'ИИ предложил поля. Сверьте результат с примерами.',
         )
       } else {
         const result = await task.run('apply', { index, rule })
-        if (!session.demo) setSaved(await remember(choice.key, rule))
+        setSaved(await remember(choice.key, rule))
         setData(result)
         window.scrollTo(0, 0)
       }
@@ -149,24 +147,16 @@ function Fields({
           {choice.sample ? (
             <div className="mt-6 border-t border-dashed border-slate-300 pt-5">
               <h2 className="font-bold">Подбор полей с ИИ</h2>
-              {session.demo ? (
-                <p className="note my-2">
-                  В демо можно попробовать подбор полей без отправки данных и расхода запросов.
-                </p>
-              ) : (
-                <>
-                  <p className="note my-2">
-                    Cloudflare Workers AI получит подсказки из заголовков, вложенность полей, типы и
-                    схему повторов значений в {Math.min(5, choice.total)} строках с начала и конца
-                    таблицы. Содержимое ячеек останется здесь.
-                  </p>
-                  <p className="mb-3 text-sm font-semibold">
-                    {session.remaining || pending === 'ai'
-                      ? `Осталось запросов — ${session.remaining} из ${budget}. Каждый подбор расходует один запрос из общего лимита.`
-                      : 'Лимит запросов для этого файла исчерпан. Поля можно изменить вручную.'}
-                  </p>
-                </>
-              )}
+              <p className="note my-2">
+                Cloudflare Workers AI получит подсказки из заголовков, вложенность полей, типы и
+                схему повторов значений в {Math.min(5, choice.total)} строках с начала и конца
+                таблицы. Содержимое ячеек останется здесь.
+              </p>
+              <p className="mb-3 text-sm font-semibold">
+                {session.remaining || pending === 'ai'
+                  ? `Осталось запросов — ${session.remaining} из ${budget}. Каждый подбор расходует один запрос из общего лимита.`
+                  : 'Лимит запросов для этого файла исчерпан. Поля можно изменить вручную.'}
+              </p>
               <label className="check">
                 <input
                   type="checkbox"
@@ -174,9 +164,7 @@ function Fields({
                   disabled={busy || !session.remaining}
                   onChange={(e) => setConsent(e.target.checked)}
                 />
-                {session.demo
-                  ? 'Использовать описание полей для пробного подбора'
-                  : 'Разрешаю отправить описание полей для сопоставления'}
+                Разрешаю отправить описание полей для сопоставления
               </label>
               <button
                 type="button"
@@ -240,9 +228,7 @@ function Fields({
             Для нескольких чатов выберите номер диалога, общий для клиента и бизнеса.{' '}
             {choice.headers.some((key) => key.startsWith('↑.')) &&
               'Поля со знаком ↑ относятся к родительской записи. '}
-            {session.demo
-              ? 'Правило действует до закрытия демо-файла.'
-              : 'Правило сохранится в этом браузере.'}
+            Правило сохранится в этом браузере.
           </p>
           <button
             type="button"

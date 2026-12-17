@@ -40,8 +40,6 @@ export function batches<T extends { fragment: Fragment }>(rows: T[], remaining =
 }
 
 export class Session {
-  constructor(readonly demo = false) {}
-
   readonly id = crypto.randomUUID?.() ?? ''
   remaining = budget
   private active?: AbortController
@@ -50,7 +48,6 @@ export class Session {
   }
 
   private async send(route: 'normalize' | 'analyze', body: unknown, timeout = 30000) {
-    if (this.demo) throw new Error('В демо-файле отправка данных отключена.')
     if (!this.remaining) throw new Error(quota)
     if (this.active) throw new Error('Дождитесь завершения запроса.')
     this.remaining--
