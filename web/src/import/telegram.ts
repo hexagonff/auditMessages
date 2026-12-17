@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { type Message, messageSchema } from '../../../shared/message'
+import type { Dataset, Dialog } from './tables'
 
 const id = z.union([z.int(), z.string().trim().min(1)]).transform(String)
 const chat = z.object({
@@ -32,7 +33,14 @@ export function previewTelegram(input: unknown) {
     throw new Error('Выберите файл result.json из экспорта одного диалога Telegram.')
   }
 
-  const dialog = parsed.data
+  const dialog = readDialog(parsed.data)
+  if (!dialog)
+    throw new Error('Пока доступна только личная переписка. Выберите чат с одним клиентом.')
+  return dialog
+}
+
+function readDialog(dialog: z.infer<typeof chat>) {
+  if (dialog.type && dialog.type !== 'personal_chat') return
   const messages: Message[] = []
   const seen = new Set<string>()
   const senders = new Map<string, string>()
@@ -54,9 +62,7 @@ export function previewTelegram(input: unknown) {
     senders.set(row.from_id, row.from?.trim() || senders.get(row.from_id) || row.from_id)
   }
 
-  if ((dialog.type && dialog.type !== 'personal_chat') || senders.size > 2) {
-    throw new Error('Пока доступна только личная переписка. Выберите чат с одним клиентом.')
-  }
+  if (senders.size > 2) return
   messages.sort((a, b) => a.timestamp - b.timestamp)
   return {
     title: dialog.name?.trim() || 'Диалог Telegram',
@@ -64,4 +70,26 @@ export function previewTelegram(input: unknown) {
     participants: Array.from(senders, ([id, name]) => ({ id, name })),
     skipped: dialog.messages.length - messages.length,
   }
+}
+
+// В полной выгрузке номер сообщения уникален только внутри родительского чата.
+export function previewTelegramList(list: unknown[], userId: unknown): Dataset {
+  const dialogs: Dialog[] = []
+  const seen = new Set<string>()
+  let skipped = 0
+  for (const item of list) {
+    const parsed = chat.safeParse(item)
+    if (!parsed.success || parsed.data.type !== 'personal_chat' || seen.has(parsed.data.id))
+      continue
+    const dialog = readDialog(parsed.data)
+    if (!dialog?.messages.length) continue
+    seen.add(parsed.data.id)
+    dialogs.push(dialog)
+    skipped += dialog.skipped
+  }
+  if (!dialogs.length)
+    throw new Error('В выгрузке Telegram нет личных диалогов с доступными текстовыми сообщениями.')
+  const owner = id.safeParse(userId)
+  const ownerId = owner.success ? owner.data.replace(/^(\d+)$/, 'user$1') : undefined
+  return { dialogs, skipped, telegram: { ownerId, skippedChats: list.length - dialogs.length } }
 }

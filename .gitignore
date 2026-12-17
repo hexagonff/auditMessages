@@ -24,6 +24,7 @@ exports/
 private-data/
 ChatExport_*/
 result.json
+telegram_result*.json
 messages_*.json
 *.zip
 

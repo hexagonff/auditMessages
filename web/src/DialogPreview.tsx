@@ -1,8 +1,8 @@
-import { ArrowLeft, Check, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, UsersRound } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import type { Session } from './aiClient'
 import { defaults, type Finding, type Selection } from './analysis/audit'
-import { summarizeDialog } from './analysis/dialog'
+import { commonSenders, summarizeDialog } from './analysis/dialog'
 import type { ImportTask } from './import/jobs'
 import type { Dataset, Dialog } from './import/tables'
 import { Report } from './Report'
@@ -18,7 +18,7 @@ type Props = {
 }
 
 export function DialogPreview({ data, isDemo, onReset, task, session, edit, saved }: Props) {
-  const { dialogs, skipped } = data
+  const { dialogs, skipped, telegram } = data
   const [index, setIndex] = useState(0)
   const [page, setPage] = useState(0)
   const [selection, setSelection] = useState<Selection>(() =>
@@ -28,21 +28,29 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
   const [findings, setFindings] = useState<Finding[]>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const senders = useMemo(
+    () => (isDemo || dialogs.length < 2 ? [] : commonSenders(dialogs, telegram?.ownerId)),
+    [dialogs, isDemo, telegram],
+  )
+  const [senderIndex, setSenderIndex] = useState(0)
+  const sender = senders[senderIndex]
+  const assigned = sender?.indices.every((i) => selection.get(i) === sender.id)
   const dialog = dialogs[index]
   const business = selection.get(index)
   if (!dialog) return null
   const multiple = dialogs.length > 1
   const size = 10
   const count = dialog.messages.length
-  function select(role: string | null | undefined, bulk = false) {
+  function select(role: string | null | undefined) {
     const next = new Map(selection)
     if (role === undefined) next.delete(index)
-    else if (bulk)
-      dialogs.forEach((item, i) => {
-        if (item.participants.length <= 2 && item.participants.some((p) => p.id === role))
-          next.set(i, role)
-      })
     else next.set(index, role)
+    setSelection(next)
+  }
+  function assignBusiness() {
+    if (!sender) return
+    const next = new Map(selection)
+    for (const i of sender.indices) next.set(i, sender.id)
     setSelection(next)
   }
   async function audit() {
@@ -92,12 +100,21 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
       <h1 className="title mt-4 wrap-anywhere">
         {multiple ? 'Выберите рабочие диалоги' : dialog.title}
       </h1>
-      <p className="mt-2 mb-5 text-muted">
+      <p className="mt-2 mb-5 text-muted" aria-live="polite">
+        {telegram &&
+          multiple &&
+          `Telegram · Сообщений — ${dialogs.reduce((n, d) => n + d.messages.length, 0)}. `}
         {multiple
           ? `Выбрано ${selection.size} из ${dialogs.length}`
           : `Текстовых сообщений — ${count}`}
         . Пропущено записей — {skipped}.
       </p>
+      {telegram && telegram.skippedChats > 0 && (
+        <p className="mb-4 text-amber-900">
+          Пропущено чатов — {telegram.skippedChats}. Учитываем только уникальные личные диалоги с
+          текстовыми сообщениями и не более чем двумя участниками.
+        </p>
+      )}
       {skipped > 0 && (
         <p className="mb-4 text-amber-900">
           Среди пропусков могут быть ответы. Учитываем только прочитанные текстовые сообщения.
@@ -106,12 +123,76 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
       {saved === false && (
         <p className="mb-3 text-amber-900">Не удалось сохранить правило в браузере.</p>
       )}
+      {sender && (
+        <section className="mb-6 grid items-center gap-4 rounded-2xl bg-indigo-50 p-5 sm:px-7 md:grid-cols-[1fr_auto]">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 text-lg font-extrabold">
+              <UsersRound size={20} className="shrink-0" aria-hidden />
+              Общий аккаунт бизнеса
+            </h2>
+            {senders.length > 1 && (
+              <select
+                className="select mt-3 max-w-md"
+                aria-label="Общий отправитель от бизнеса"
+                value={senderIndex}
+                disabled={busy}
+                onChange={(e) => setSenderIndex(Number(e.target.value))}
+              >
+                {senders.map(({ id, name }, i) => (
+                  <option value={i} key={id}>
+                    {name === id ? name : `${name} · ${id}`}
+                  </option>
+                ))}
+              </select>
+            )}
+            <p className="mt-2 wrap-anywhere">
+              {senders.length === 1 && <strong>{sender.name} </strong>}
+              {sender.id === telegram?.ownerId &&
+                senders.length === 1 &&
+                '(владелец выгрузки Telegram) '}
+              {senders.length === 1 ? 'участвует' : 'Аккаунт участвует'} в {sender.indices.length}{' '}
+              из {dialogs.length} чатов.
+            </p>
+            <p className="note mt-1">
+              Проверьте, что чаты рабочие. Личные можно исключить из списка.
+            </p>
+          </div>
+          {assigned ? (
+            <a href="#analysis-settings" className="action primary">
+              Перейти к расчёту
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="action primary"
+              disabled={busy}
+              onClick={assignBusiness}
+            >
+              {sender.indices.length === dialogs.length
+                ? 'Назначить во всех чатах'
+                : `Назначить в чатах · ${sender.indices.length}`}
+            </button>
+          )}
+        </section>
+      )}
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_1.6fr]">
         {multiple && (
           <aside className="panel">
-            <h2 className="text-xl font-extrabold">Диалоги</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xl font-extrabold">Диалоги</h2>
+              {selection.size > 0 && !isDemo && (
+                <button
+                  type="button"
+                  className="link underline"
+                  disabled={busy}
+                  onClick={() => setSelection(new Map())}
+                >
+                  Сбросить выбор
+                </button>
+              )}
+            </div>
             <p className="note my-2">
-              Укажите сторону бизнеса для каждого рабочего чата. Остальные пропустим.
+              Откройте чат, чтобы изменить роль или исключить его из расчёта.
             </p>
             {dialogs.slice(page * size, (page + 1) * size).map((item, i) => {
               const n = page * size + i
@@ -133,7 +214,7 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
               )
             })}
             {dialogs.length > size && (
-              <div className="mt-3 flex items-center justify-between">
+              <div className="mt-3 flex items-center justify-between gap-4">
                 <button
                   type="button"
                   aria-label="Назад"
@@ -146,7 +227,7 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
                 >
                   <ChevronLeft />
                 </button>
-                <span>
+                <span className="shrink-0 whitespace-nowrap tabular-nums">
                   {page + 1} / {Math.ceil(dialogs.length / size)}
                 </span>
                 <button
@@ -180,7 +261,9 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
             </p>
           ) : (
             <fieldset disabled={busy} className="mb-5">
-              <legend className="font-bold">Кто отвечает за бизнес?</legend>
+              <legend className="font-bold">
+                {multiple ? 'Кто отвечает за бизнес в этом чате?' : 'Кто отвечает за бизнес?'}
+              </legend>
               <div className="mt-3 flex flex-wrap gap-3">
                 {dialog.participants.map(({ id, name }) => (
                   <label
@@ -215,24 +298,13 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
                 )}
               </div>
               {multiple && business !== undefined && (
-                <div className="mt-4 flex flex-wrap gap-4">
-                  {business !== null && (
-                    <button
-                      type="button"
-                      className="link underline"
-                      onClick={() => select(business, true)}
-                    >
-                      Выбрать все чаты с этим отправителем от бизнеса
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="link underline"
-                    onClick={() => select(undefined)}
-                  >
-                    Исключить чат
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="link mt-4 underline"
+                  onClick={() => select(undefined)}
+                >
+                  Исключить чат
+                </button>
               )}
             </fieldset>
           )}
@@ -240,6 +312,7 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
         </div>
         {dialogs.some((d) => d.messages.length > 0) && (
           <form
+            id="analysis-settings"
             className={`panel grid gap-4 ${multiple ? 'lg:col-span-2' : 'lg:col-start-1 lg:row-start-1'}`}
             onSubmit={(e) => {
               e.preventDefault()
@@ -268,6 +341,13 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
             <button type="submit" className="action primary" disabled={!selection.size || busy}>
               {busy ? 'Считаем…' : 'Рассчитать локально'}
             </button>
+            {!selection.size && (
+              <p className="note">
+                {sender
+                  ? 'Назначьте общий аккаунт или выберите сторону бизнеса хотя бы в одном чате.'
+                  : 'Для расчёта укажите, кто отвечает за бизнес в чате.'}
+              </p>
+            )}
             {error && (
               <p role="alert" className="text-red-800">
                 {error}

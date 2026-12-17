@@ -1,6 +1,6 @@
 import Papa from 'papaparse'
 import { maxFields } from '../../../shared/ai'
-import { previewTelegram } from './telegram'
+import { previewTelegram, previewTelegramList } from './telegram'
 
 export type Table = {
   name: string
@@ -10,7 +10,11 @@ export type Table = {
   excel?: boolean
 }
 export type Dialog = ReturnType<typeof previewTelegram>
-export type Dataset = { dialogs: Dialog[]; skipped: number }
+export type Dataset = {
+  dialogs: Dialog[]
+  skipped: number
+  telegram?: { ownerId?: string; skippedChats: number }
+}
 
 function sheet(lines: string[][], excel: boolean): Table {
   const [headers, ...rows] = lines
@@ -130,6 +134,16 @@ export async function readSource(file: File): Promise<Table[] | Dataset> {
     source = JSON.parse(text)
   } catch {
     throw new Error('Не удалось прочитать JSON. Проверьте формат файла.')
+  }
+  if (
+    isObject(source) &&
+    isObject(source.chats) &&
+    Array.isArray(source.chats.list) &&
+    ('personal_information' in source ||
+      source.chats.list.some((item) => isObject(item) && item.type === 'personal_chat'))
+  ) {
+    const profile = source.personal_information
+    return previewTelegramList(source.chats.list, isObject(profile) ? profile.user_id : undefined)
   }
   if (
     isObject(source) &&
