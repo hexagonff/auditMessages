@@ -7,6 +7,7 @@ import {
   decisionSchema,
   type Fragment,
   mappingSchema,
+  maxAnalysisBytes,
   normalizeRequest,
   type Sample,
   supported,
@@ -17,9 +18,24 @@ import {
 const invalid = 'Ответ ИИ не прошёл проверку.'
 const quota = 'Лимит ИИ исчерпан.'
 
-export function batches<T>(rows: T[]) {
+export function batches<T extends { fragment: Fragment }>(rows: T[], remaining = budget) {
   const groups: T[][] = []
-  for (let i = 0; i < rows.length; i += batchSize) groups.push(rows.slice(i, i + batchSize))
+  const encoder = new TextEncoder()
+  // Запас на JSON-обёртку с согласием, UUID сессии и ключом dialogs или messages.
+  const capacity = maxAnalysisBytes - 128
+  let bytes = 0
+  for (const row of rows) {
+    const size = encoder.encode(JSON.stringify(row.fragment)).byteLength + 1
+    let group = groups.at(-1)
+    if (!group || group.length === batchSize || bytes + size > capacity) {
+      if (groups.length >= remaining) break
+      group = []
+      groups.push(group)
+      bytes = 0
+    }
+    group.push(row)
+    bytes += size
+  }
   return groups
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { budget, type Fragment, type Sample } from '../../shared/ai'
+import { budget, type Fragment, maxAnalysisBytes, type Sample } from '../../shared/ai'
 import { batches, Session } from './aiClient'
 
 const fields: Sample = Array.from({ length: 3 }, () => ({
@@ -20,6 +20,14 @@ it('не делает запросов без согласия и не повт�
   await expect(session.analyze(fragment, false)).rejects.toThrow()
   await expect(session.analyzeBatch([fragment, fragment], false)).rejects.toThrow()
   await expect(session.analyzeBatch(Array(21).fill(fragment), true)).rejects.toThrow()
+  const long: Fragment = Array.from({ length: 51 }, (_, i) => ({
+    id: i + 1,
+    role: 'client',
+    text: 'Доставка?',
+  }))
+  await expect(session.analyze(long, true)).rejects.toThrow()
+  await expect(session.analyzeBatch([fragment, long], true)).rejects.toThrow()
+  expect(session.remaining).toBe(budget)
   expect(fetch).not.toHaveBeenCalled()
   await expect(session.map(fields, true)).rejects.toThrow('недоступен')
   await expect(session.map(fields, true)).rejects.toThrow('Лимит')
@@ -51,10 +59,13 @@ it('проверяет 30 чатов за 2 запроса, сопоставля
   })
   vi.stubGlobal('fetch', fetch)
   const session = new Session()
-  const groups = batches(Array<Fragment>(30).fill(fragment))
+  const groups = batches(Array(30).fill({ fragment }))
   expect(groups.map((group) => group.length)).toEqual([20, 10])
   for (const group of groups) {
-    const items = await session.analyzeBatch(group, true)
+    const items = await session.analyzeBatch(
+      group.map((row) => row.fragment),
+      true,
+    )
     expect(items.size).toBe(group.length)
     expect(items.get(0)).toEqual({ ...verdict, reason: 'Причина 0' })
     const last = group.length - 1
@@ -62,9 +73,33 @@ it('проверяет 30 чатов за 2 запроса, сопоставля
   }
   expect(fetch).toHaveBeenCalledTimes(2)
   expect(session.remaining).toBe(3)
-  expect(batches(Array(41)).map((group) => group.length)).toEqual([20, 20, 1])
+  expect(batches(Array(41).fill({ fragment })).map((group) => group.length)).toEqual([20, 20, 1])
   expect((await session.analyzeBatch([fragment], true)).get(0)).toEqual(verdict)
   expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+it('распределяет объёмные чаты по байтам без разрыва переписки и учитывает остаток квоты', () => {
+  const full: Fragment = Array.from({ length: 50 }, (_, i) => ({
+    id: i + 1,
+    role: 'client',
+    text: 'я'.repeat(280),
+  }))
+  const rows = Array.from({ length: 7 }, (_, index) => ({ index, fragment: full }))
+  const groups = batches(rows)
+  expect(groups.map((group) => group.length)).toEqual([3, 3, 1])
+  expect(groups.flat()).toEqual(rows)
+  expect(batches(rows, 1)).toEqual(groups.slice(0, 1))
+  expect(batches(rows, 0)).toEqual([])
+  for (const group of groups) {
+    const body = {
+      session: crypto.randomUUID(),
+      consent: true,
+      dialogs: group.map((r) => r.fragment),
+    }
+    expect(new TextEncoder().encode(JSON.stringify(body)).length).toBeLessThanOrEqual(
+      maxAnalysisBytes,
+    )
+  }
 })
 
 it('перепроверяет ответы API, не смещает позиции при пропусках и не повторяет запросы', async () => {

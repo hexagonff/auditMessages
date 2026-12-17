@@ -4,7 +4,10 @@ export const model = '@cf/zai-org/glm-4.7-flash'
 export const version = { mapping: `${model}:v3`, decision: `${model}:v3` }
 export const budget = 5
 export const batchSize = 20
-export const fragmentSize = 6
+export const fragmentSize = 50
+export const messageLength = 280
+// Оставляем место в контексте модели для инструкций, нумерации реплик и ответа.
+export const maxAnalysisBytes = 110 * 1024
 export const maxFields = 128
 
 const column = z.int().min(0).lt(maxFields)
@@ -52,7 +55,7 @@ export type Sample = z.infer<typeof sampleSchema>
 const snippet = z.strictObject({
   id: z.int().min(1).max(fragmentSize),
   role: z.enum(['client', 'business']),
-  text: z.string().trim().min(1).max(280),
+  text: z.string().trim().min(1).max(messageLength),
 })
 export const fragmentSchema = z
   .array(snippet)

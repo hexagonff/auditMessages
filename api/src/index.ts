@@ -4,9 +4,9 @@ import { z } from 'zod'
 import {
   analyzeRequest,
   batchRequest,
-  batchSize,
   decisionSchema,
   mappingSchema,
+  maxAnalysisBytes,
   normalizeRequest,
   supported,
   validColumns,
@@ -41,7 +41,7 @@ app.on(
   },
   (c, next) =>
     bodyLimit({
-      maxSize: 12 * 1024 * (c.req.path === '/api/analyze' ? batchSize : 1),
+      maxSize: c.req.path === '/api/analyze' ? maxAnalysisBytes : 12 * 1024,
       onError: (c) => c.json(error('Слишком большой запрос.'), 413),
     })(c, next),
   async (c) => {

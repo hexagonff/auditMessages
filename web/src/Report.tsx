@@ -1,6 +1,6 @@
 import { ArrowLeft, ChevronDown } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { batchSize, fragmentSize } from '../../shared/ai'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { batchSize, fragmentSize, messageLength } from '../../shared/ai'
 import { batches, type Session } from './aiClient'
 import { categories, type Finding, isRisk, type Selection } from './analysis/audit'
 import { remember } from './cache'
@@ -52,12 +52,20 @@ export function Report({
     [session],
   )
 
-  const candidates = demo ? results : results.filter((item) => item.priority > 0)
-  const checked = candidates.filter((item) => item.decision).length
-  const queue = candidates.filter((item) => !item.decision)
-  const available = Math.min(queue.length, session.remaining * batchSize)
-  const selected = queue.slice(0, Math.min(limit, available))
-  const requests = batches(selected)
+  const { candidates, queue, tooLong, plan } = useMemo(() => {
+    const tooLong = results.filter((item) => item.tooLong)
+    const candidates = results.filter((item) => !item.tooLong && (demo || item.priority > 0))
+    const queue = candidates.filter((item) => !item.decision)
+    return { candidates, queue, tooLong, plan: batches(queue, session.remaining) }
+  }, [demo, results, session.remaining])
+  const checked = candidates.length - queue.length
+  const requests: Finding[][] = []
+  let available = 0
+  for (const batch of plan) {
+    if (available < limit) requests.push(batch.slice(0, limit - available))
+    available += batch.length
+  }
+  const selected = requests.flat()
   const groups = categories(results)
   const risk = results.filter(isRisk)
   const waits = results.flatMap((item) => item.waits)
@@ -247,6 +255,21 @@ export function Report({
                   ? 'Для полных диалогов с исходными ролями подготовлены примеры покупок, отказов и обращений с неясным исходом. Демо не расходует запросы к ИИ.'
                   : 'Отбираем по признакам отказа, сообщениям без ответа и ожиданию от часа в рабочее время. Другие причины можно пропустить.'}
               </p>
+              {tooLong.length > 0 && (
+                <div className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+                  <p>
+                    Чаты длиннее {fragmentSize} сообщений учитываем только в локальных расчётах.
+                    Лимит действует на всю переписку в файле.
+                  </p>
+                  <button
+                    type="button"
+                    className="mt-2 font-bold underline underline-offset-2"
+                    onClick={() => show(tooLong)}
+                  >
+                    Показать длинные диалоги · {tooLong.length}
+                  </button>
+                </div>
+              )}
               {results.some((r) => r.cached) && (
                 <p className="mt-2 text-sm text-emerald-800">
                   Восстановлено из кеша — {results.filter((r) => r.cached).length}
@@ -277,10 +300,12 @@ export function Report({
                       Запросов к ИИ — {requests.length} из {session.remaining}
                     </p>
                     <p className="note mt-3">
-                      Cloudflare Workers AI определит исходы и причины отказов. В одном запросе до{' '}
-                      {batchSize} диалогов, по {fragmentSize} реплик или меньше, с ролями и
-                      временными номерами. Проверьте фрагменты — автоматическая обработка может
-                      пропустить имена и контакты. Оценки сохраняются в браузере.
+                      Для оценки исходов и причин отказа Cloudflare Workers AI получит все сообщения
+                      за выбранный период из показанных чатов с ролями и временными номерами. До{' '}
+                      {messageLength} символов из каждой реплики. Лимит — {fragmentSize} сообщений
+                      на чат и до {batchSize} чатов на запрос в зависимости от объёма текста.
+                      Проверьте фрагменты — автоматическая обработка может пропустить имена и
+                      контакты. Оценки сохраняются в браузере.
                     </p>
                     <details className="my-3 text-sm">
                       <summary>Проверить отправляемые фрагменты</summary>
@@ -414,6 +439,7 @@ function Evidence({
   const highlight = new Set(decision?.evidence.map((id) => row.ids[id - 1]))
   const ids = new Set([...row.anchors, ...row.ids])
   const messages = open ? dialog.messages.filter((m) => ids.has(m.id)) : []
+  const showAll = more || messages.slice(0, -12).some((m) => highlight.has(m.id))
   return (
     <div className="border-t border-slate-200 py-4">
       <button
@@ -425,13 +451,21 @@ function Evidence({
         <span className="min-w-0 wrap-anywhere">
           <b>{dialog.title}</b>
           <span className="note block">
+            {row.tooLong && `Сообщений — ${dialog.messages.length} · `}
             Обращений — {row.requests} · {row.pending ? 'Без ответа' : 'Без пропусков в конце'}
             {row.waits.some((n) => n >= 60) ? ' · Долгий ответ' : ''}
           </span>
+          {row.tooLong && (
+            <span className="mt-1 block text-sm font-bold text-amber-900">
+              Не удалось разобрать — слишком длинный диалог.
+            </span>
+          )}
         </span>
-        <span className="ml-auto max-w-[44%] text-right text-sm font-bold wrap-anywhere">
-          {isRisk(row) ? decision?.category : outcome(row)}
-        </span>
+        {!row.tooLong && (
+          <span className="ml-auto max-w-[44%] text-right text-sm font-bold wrap-anywhere">
+            {isRisk(row) ? decision?.category : outcome(row)}
+          </span>
+        )}
         <ChevronDown size={18} className={open ? 'shrink-0 rotate-180' : 'shrink-0'} />
       </button>
       {open && (
@@ -450,12 +484,12 @@ function Evidence({
             Опорные сообщения за период.{' '}
             {row.waits.length > 0 && `Время ответа в рабочих минутах — ${row.waits.join(', ')}.`}
           </p>
-          {!more && messages.length > 12 && (
+          {!showAll && messages.length > 12 && (
             <button type="button" className="link my-2 underline" onClick={() => setMore(true)}>
               Показать предыдущие сообщения
             </button>
           )}
-          {(more ? messages : messages.slice(-12)).map((m) => (
+          {(showAll ? messages : messages.slice(-12)).map((m) => (
             <div key={m.id} className="my-3">
               <p className="note">
                 {m.senderId === business ? 'Бизнес' : 'Клиент'} ·{' '}

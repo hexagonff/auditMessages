@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { batchSize, budget, fragmentSize } from '../../shared/ai'
+import { budget, fragmentSize, maxAnalysisBytes } from '../../shared/ai'
 import app, { Quota } from './index'
 
 const messages = [
@@ -60,18 +60,29 @@ it('проверяет согласие, размер и схему до спи�
   expect((await send({ consent: false })).status).toBe(400)
   expect((await send({ messages: [] })).status).toBe(400)
   expect((await send({ archive: 'x'.repeat(13000) }, 'normalize')).status).toBe(413)
-  expect((await send({ archive: 'x'.repeat(13000 * batchSize) })).status).toBe(413)
+  expect((await send({ archive: 'x'.repeat(maxAnalysisBytes) })).status).toBe(413)
   expect(run).not.toHaveBeenCalled()
   expect(await (await send()).json()).toEqual(verdict)
   expect(run.mock.calls[0]?.[1].messages[1].content).toBe(JSON.stringify({ messages }))
 })
-it('проверяет пакет до списания квоты и отправляет 20 полных фрагментов одним вызовом', async () => {
+it('принимает 50 сообщений и отклоняет 51 до вызова модели для одного чата и пакета', async () => {
+  const { send, run } = harness()
+  const full = Array.from({ length: 50 }, (_, i) => ({ ...messages[0], id: i + 1 }))
+  const long = [...full, { ...messages[0], id: 51 }]
+  expect((await send({ messages: long })).status).toBe(400)
+  expect((await send({ dialogs: [messages, long] })).status).toBe(400)
+  expect(run).not.toHaveBeenCalled()
+  run.mockResolvedValueOnce({ response: { ...verdict, evidence: [50] } })
+  expect(await (await send({ messages: full })).json()).toEqual({ ...verdict, evidence: [50] })
+  expect(JSON.parse(run.mock.calls[0]?.[1].messages[1].content)).toEqual({ messages: full })
+})
+it('проверяет пакет до списания квоты и отправляет 20 чатов по 50 реплик одним вызовом', async () => {
   const { send, run } = harness()
   const dialogs = Array.from({ length: 20 }, (_, i) =>
-    Array.from({ length: fragmentSize }, (_, j) => ({
+    Array.from({ length: 50 }, (_, j) => ({
       id: j + 1,
       role: j % 2 ? 'business' : 'client',
-      text: `Не беру ${i}.`.padEnd(280, 'я'),
+      text: `Не беру ${i}.`,
     })),
   )
   for (const data of [
@@ -88,14 +99,16 @@ it('проверяет пакет до списания квоты и отпра
     .map((_, i) => ({
       ...verdict,
       dialogId: i + 1,
-      evidence: [i * fragmentSize + 1],
+      evidence: [i * fragmentSize + 1, (i + 1) * fragmentSize],
       refusal: `Не беру ${i}`,
     }))
     .reverse()
   run.mockResolvedValue({ response: { results } })
   const res = await send({ dialogs })
   expect(res.status).toBe(200)
-  expect(await res.json()).toEqual({ results: results.map((item) => ({ ...item, evidence: [1] })) })
+  expect(await res.json()).toEqual({
+    results: results.map((item) => ({ ...item, evidence: [1, 50] })),
+  })
   expect(run).toHaveBeenCalledTimes(1)
   const call = run.mock.calls[0]?.[1]
   expect(call.max_completion_tokens).toBe(512 * 20)
@@ -103,7 +116,7 @@ it('проверяет пакет до списания квоты и отпра
   expect(Object.keys(payload)).toEqual(['dialogs'])
   expect(payload.dialogs).toHaveLength(20)
   expect(payload.dialogs[19]).toMatchObject({ dialogId: 20 })
-  expect(payload.dialogs[19].messages[5].id).toBe(120)
+  expect(payload.dialogs[19].messages[49].id).toBe(1000)
   for (let i = 1; i < budget; i++) expect((await send({ dialogs })).status).toBe(200)
   expect((await send({ dialogs })).status).toBe(429)
   expect(run).toHaveBeenCalledTimes(budget)
@@ -113,13 +126,13 @@ it('при частичном ответе сохраняет только од�
   const { send, run } = harness()
   const dialogs = Array.from({ length: 6 }, () => messages)
   const results = [
-    { ...verdict, dialogId: 3, evidence: [13] },
+    { ...verdict, dialogId: 3, evidence: [2 * fragmentSize + 1] },
     { ...verdict, dialogId: 1 },
     { ...verdict, dialogId: 1, category: 'Доставка' },
     { ...verdict, dialogId: 2, evidence: [1] },
-    { ...verdict, dialogId: 4, evidence: [19], refusal: 'Чужой текст' },
-    { ...verdict, dialogId: 5, evidence: [26] },
-    { ...verdict, dialogId: 7, evidence: [37] },
+    { ...verdict, dialogId: 4, evidence: [3 * fragmentSize + 1], refusal: 'Чужой текст' },
+    { ...verdict, dialogId: 5, evidence: [4 * fragmentSize + 2] },
+    { ...verdict, dialogId: 7, evidence: [6 * fragmentSize + 1] },
     null,
   ]
   run.mockResolvedValueOnce({ response: { results } })

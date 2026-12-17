@@ -3,6 +3,7 @@ import {
   decisionSchema,
   type Fragment,
   fragmentSize,
+  messageLength,
   supported,
 } from '../../../shared/ai'
 import type { Message } from '../../../shared/message'
@@ -19,6 +20,7 @@ export type Finding = {
   waits: number[]
   anchors: string[]
   priority: number
+  tooLong: boolean
   fragment: Fragment
   ids: string[]
   key: string
@@ -62,7 +64,7 @@ export function redact(text: string, names: string[]) {
   return result
     .replace(/(?:[А-ЯЁA-Z][а-яёa-z]+\s+){1,2}[А-ЯЁA-Z][а-яёa-z]+/gu, '[имя]')
     .trim()
-    .slice(0, 280)
+    .slice(0, messageLength)
 }
 
 function summary(dialog: Dialog, business: string | null, settings: Settings) {
@@ -73,14 +75,12 @@ function summary(dialog: Dialog, business: string | null, settings: Settings) {
   const anchors: string[] = []
   let first: Message | undefined
   let pending = 0
-  let lastClient = -1
   for (const row of dialog.messages) {
     if (row.timestamp < start || row.timestamp > stop) continue
     const senderRole = row.senderId === business ? 'business' : 'client'
     if (senderRole === 'client') {
       first ??= row
       pending++
-      lastClient = rows.length
     } else if (first) {
       const wait = workingMinutes(first.timestamp, row.timestamp, settings)
       waits.push(wait)
@@ -91,7 +91,7 @@ function summary(dialog: Dialog, business: string | null, settings: Settings) {
     rows.push({ ...row, senderRole })
   }
   if (first) anchors.push(first.id)
-  return { rows, waits, anchors, pending, lastClient }
+  return { rows, waits, anchors, pending }
 }
 
 export async function inspect(
@@ -107,10 +107,23 @@ export async function inspect(
     (business === null && dialog.participants.length !== 1)
   )
     throw new Error('Проверьте роли участников.')
-  const { rows, waits, anchors, pending, lastClient } = summary(dialog, business, settings)
+  const { rows, waits, anchors, pending } = summary(dialog, business, settings)
   if (!rows.length) return
-  const recent = rows.slice(-fragmentSize)
-  const signal = recent.some((m) =>
+  const finding: Finding = {
+    index,
+    waits,
+    anchors,
+    pending,
+    requests: waits.length + Number(pending > 0),
+    priority: 0,
+    tooLong: dialog.messages.length > fragmentSize,
+    fragment: [],
+    ids: [],
+    key: '',
+  }
+  // Даты ограничивают расчёты, но не разрешают отправить часть слишком длинного чата.
+  if (finding.tooLong || !finding.requests) return finding
+  const signal = rows.some((m) =>
     /дорог|отказ|не (?:буду|беру|подходит|устраивает)|передум|отмен|в другом|нет в наличии|не можем|не сможем|не получится|не осталось|купил.{1,60}друг|не успе|слишком|не удалось|почему|неудоб|жаль|не смог/i.test(
       m.text,
     ),
@@ -118,26 +131,11 @@ export async function inspect(
   const neutral = /^(?:спасибо|благодарю|хорошо|ок|оплатил[аи]?|принято)[.!,\s]*$/i.test(
     rows.at(-1)?.text ?? '',
   )
-  const priority =
-    lastClient < 0 ? 0 : signal ? 3 : pending && !neutral ? 2 : waits.some((n) => n >= 60) ? 1 : 0
-  const finding: Finding = {
-    index,
-    waits,
-    anchors,
-    pending,
-    requests: waits.length + Number(pending > 0),
-    priority,
-    fragment: [],
-    ids: [],
-    key: '',
-  }
+  finding.priority = signal ? 3 : pending && !neutral ? 2 : waits.some((n) => n >= 60) ? 1 : 0
   // В демо есть готовые оценки и для обычных покупок без признаков проблемы.
-  if (!priority && (!demo || lastClient < 0)) return finding
+  if (!finding.priority && !demo) return finding
   const names = [...new Set(dialog.participants.flatMap((p) => [p.name, p.id]))]
-  const context = recent.some((m) => m.senderRole === 'client')
-    ? recent
-    : [rows[lastClient] as Message, ...recent.slice(1 - fragmentSize)]
-  for (const [i, row] of context.entries()) {
+  for (const [i, row] of rows.entries()) {
     finding.fragment.push({
       role: row.senderRole === 'business' ? 'business' : 'client',
       id: i + 1,
