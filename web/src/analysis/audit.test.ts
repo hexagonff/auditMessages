@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import type { Decision } from '../../../shared/ai'
 import { remember } from '../cache'
 import { previewTelegram } from '../import/telegram'
-import { categories, defaults, inspect, isRisk, redact, workingMinutes } from './audit'
+import { categories, defaults, inspect, isRisk, redact } from './audit'
 
 const time = (day: number, hour: number, minute = 0) =>
   new Date(2026, 1, day, hour, minute).getTime()
@@ -34,15 +34,26 @@ const decision: Decision = {
   confidence: 0.91,
 }
 
-it('считает только рабочие минуты на границах и между днями', () => {
-  expect(workingMinutes(time(1, 18), time(2, 9), defaults)).toBe(0)
-  expect(workingMinutes(time(1, 8), time(1, 19), defaults)).toBe(540)
-  expect(workingMinutes(time(1, 17, 30), time(3, 9, 30), defaults)).toBe(600)
+it('учитывает весь день от полуночи до последней секунды включительно', async () => {
+  const day = previewTelegram({
+    id: 8,
+    messages: [time(1, 23, 59), time(2, 0), time(2, 23, 59) + 59000, time(3, 0)].map((t, i) => ({
+      id: i + 1,
+      from_id: i % 2 ? 'A' : 'B',
+      type: 'message',
+      date_unixtime: t / 1000,
+      text: 'Тест',
+    })),
+  })
+  expect(await inspect(day, 0, 'B', { from: '2026-02-02', to: '2026-02-02' }, true)).toMatchObject({
+    ids: ['2', '3'],
+    waits: [1440],
+  })
 })
-it('замеряет время от первой реплики до ответа в выбранном периоде и проверяет роли', async () => {
+it('считает время от первой реплики до ответа вместе с ночью и проверяет роли', async () => {
   const result = await inspect(dialog, 0, 'B', defaults, true)
   expect(result).toMatchObject({
-    waits: [30],
+    waits: [930],
     ids: ['1', '2', '3', '4', '5'],
   })
   expect(await inspect(dialog, 0, 'B', { ...defaults, from: '2026-02-03' }, true)).toMatchObject({

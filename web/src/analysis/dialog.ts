@@ -1,6 +1,13 @@
 import type { Dialog } from '../import/tables'
+import type { Selection } from './audit'
 
 type Sender = { id: string; name: string; indices: number[] }
+
+export function selectAccount(sender: Sender, current?: Selection) {
+  const next = new Map(current)
+  for (const index of sender.indices) next.set(index, sender.id)
+  return next
+}
 
 export function commonSenders(dialogs: Dialog[], ownerId?: string) {
   const senders = new Map<string, Sender>()

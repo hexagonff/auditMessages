@@ -33,6 +33,10 @@ button:not(:disabled) {
   @apply border-ink bg-ink text-white hover:bg-slate-700;
 }
 
+.confirm-account {
+  @apply border-[#c94318] bg-[#c94318] text-white hover:border-[#ad3611] hover:bg-[#ad3611];
+}
+
 .receipt {
   position: relative;
   width: min(94%, 22rem);

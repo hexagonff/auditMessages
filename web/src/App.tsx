@@ -81,10 +81,10 @@ export default function App() {
           <span className="sm:hidden">Экспорт</span>
         </button>
       </header>
-      <main className="my-auto py-8">
+      <main className="my-auto py-8 has-[.confirm-account]:mx-auto has-[.confirm-account]:w-full has-[.confirm-account]:max-w-3xl">
         {state.mode === 'preview' && state.session.demo && (
           <p className="mb-5 text-sm font-bold text-indigo-700">
-            Демо-файл · Вымышленные переписки и примеры ответов ИИ без расхода квоты.
+            Демо-файл · Примеры чатов и ответов ИИ без расхода квоты.
           </p>
         )}
         {state.mode === 'preview' ? (

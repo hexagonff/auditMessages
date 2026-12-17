@@ -10,8 +10,8 @@ import type { Message } from '../../../shared/message'
 import { keyFor, lookup } from '../cache'
 import type { Dialog } from '../import/tables'
 
-export type Settings = { from: string; to: string; open: string; close: string }
-export const defaults: Settings = { from: '', to: '', open: '09:00', close: '18:00' }
+export type Settings = { from: string; to: string }
+export const defaults: Settings = { from: '', to: '' }
 export type Selection = Map<number, string | null>
 export type Finding = {
   index: number
@@ -22,22 +22,6 @@ export type Finding = {
   key: string
   decision?: Decision
   cached?: boolean
-}
-
-function minutes(time: string) {
-  return Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
-}
-export function workingMinutes(from: number, to: number, settings: Settings) {
-  const open = minutes(settings.open)
-  const close = minutes(settings.close)
-  // Длина рабочего окна одинакова для каждого календарного дня.
-  function elapsed(time: number) {
-    const d = new Date(time)
-    const days = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000
-    const clock = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60
-    return days * (close - open) + Math.max(0, Math.min(close - open, clock - open))
-  }
-  return Math.max(0, Math.round(elapsed(to) - elapsed(from)))
 }
 
 export function redact(text: string, names: string[]) {
@@ -63,14 +47,14 @@ export function redact(text: string, names: string[]) {
     .slice(0, messageLength)
 }
 
-function responseTimes(rows: Message[], settings: Settings) {
+function responseTimes(rows: Message[]) {
   const waits: number[] = []
   let first: Message | undefined
   for (const row of rows) {
     if (row.senderRole === 'client') {
       first ??= row
     } else if (first) {
-      waits.push(workingMinutes(first.timestamp, row.timestamp, settings))
+      waits.push(Math.round((row.timestamp - first.timestamp) / 60000))
       first = undefined
     }
   }
@@ -105,7 +89,7 @@ export async function inspect(
   if (!rows.length) return
   const finding: Finding = {
     index,
-    waits: responseTimes(rows, settings),
+    waits: responseTimes(rows),
     tooLong: false,
     fragment: [],
     ids: [],

@@ -482,7 +482,7 @@ function Evidence({
           )}
           <p className="note">
             Сообщения за период.{' '}
-            {row.waits.length > 0 && `Время ответа в рабочих минутах — ${row.waits.join(', ')}.`}
+            {row.waits.length > 0 && `Время ответа в минутах — ${row.waits.join(', ')}.`}
           </p>
           {!showAll && messages.length > 12 && (
             <button type="button" className="link my-2 underline" onClick={() => setMore(true)}>

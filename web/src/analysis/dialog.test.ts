@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { demo } from '../import/demo'
 import { previewTelegram } from '../import/telegram'
-import { commonSenders } from './dialog'
+import { commonSenders, selectAccount } from './dialog'
 
 it('предлагает общий аккаунт по ID на всех страницах и не объединяет одноимённых клиентов', () => {
   const dialogs = Array.from({ length: 30 }, (_, i) =>
@@ -28,4 +28,22 @@ it('ставит владельца первым, исключает неодн�
     ['user1', [0, 1, 3]],
   ])
   expect(commonSenders([pair, group], 'unknown')).toEqual([])
+})
+
+it('быстрый расчёт берёт только чаты аккаунта, ручное добавление сохраняет выбор в остальных', () => {
+  const sender = { id: 'shop', name: 'Магазин', indices: [1, 4] }
+  const manual = new Map([
+    [0, null],
+    [1, 'other'],
+  ])
+  expect([...selectAccount(sender)]).toEqual([
+    [1, 'shop'],
+    [4, 'shop'],
+  ])
+  expect([...selectAccount(sender, manual)]).toEqual([
+    [0, null],
+    [1, 'shop'],
+    [4, 'shop'],
+  ])
+  expect(manual.get(1)).toBe('other')
 })

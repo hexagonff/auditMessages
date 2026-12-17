@@ -1,8 +1,16 @@
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, UsersRound } from 'lucide-react'
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal,
+  Store,
+} from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { Session } from './aiClient'
 import { defaults, type Finding, type Selection } from './analysis/audit'
-import { commonSenders } from './analysis/dialog'
+import { commonSenders, selectAccount } from './analysis/dialog'
 import type { ImportTask } from './import/jobs'
 import type { Dataset, Dialog } from './import/tables'
 import { Report } from './Report'
@@ -31,7 +39,9 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
     [dialogs, telegram],
   )
   const [senderIndex, setSenderIndex] = useState(0)
+  const [manual, setManual] = useState(false)
   const sender = senders[senderIndex]
+  const quick = !!sender && !manual
   const assigned = sender?.indices.every((i) => selection.get(i) === sender.id)
   const dialog = dialogs[index]
   const business = selection.get(index)
@@ -43,12 +53,6 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
     const next = new Map(selection)
     if (role === undefined) next.delete(index)
     else next.set(index, role)
-    setSelection(next)
-  }
-  function assignBusiness() {
-    if (!sender) return
-    const next = new Map(selection)
-    for (const i of sender.indices) next.set(i, sender.id)
     setSelection(next)
   }
   async function editFields() {
@@ -65,15 +69,17 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
     }
   }
   async function audit() {
+    if (busy) return
+    const chosen = quick ? selectAccount(sender) : selection
+    if (!chosen.size) return
     setBusy(true)
     setError('')
     try {
-      if (
-        settings.open >= settings.close ||
-        (settings.from && settings.to && settings.from > settings.to)
-      )
-        throw new Error('Проверьте границы периода и рабочего дня.')
-      setFindings(await task.run('audit', { selection, settings }))
+      if (settings.from && settings.to && settings.from > settings.to)
+        throw new Error('Дата начала должна быть не позже даты окончания.')
+      const results = await task.run('audit', { selection: chosen, settings })
+      setSelection(chosen)
+      setFindings(results)
       window.scrollTo(0, 0)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ошибка анализа.')
@@ -93,11 +99,11 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
         onReset={onReset}
       />
     )
-  return (
-    <section>
-      <div className="flex flex-wrap justify-between gap-3">
+  const header = (
+    <>
+      <div className="flex flex-wrap justify-between gap-2 max-[360px]:[&_.link]:text-xs">
         <button type="button" className="link" onClick={onReset}>
-          <ArrowLeft size={18} aria-hidden />
+          <ArrowLeft size={18} className="max-[360px]:hidden" aria-hidden />
           Закрыть и очистить
         </button>
         {edit && (
@@ -111,66 +117,182 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
           {editError}
         </p>
       )}
-      <h1 className="title mt-4 wrap-anywhere">
-        {multiple ? 'Выберите рабочие диалоги' : dialog.title}
-      </h1>
-      <p className="mt-2 mb-5 text-muted" aria-live="polite">
+      {telegram && telegram.skippedChats > 0 && (
+        <p className="mt-4 text-amber-900">
+          Пропущено чатов — {telegram.skippedChats}. Учитываем только уникальные личные диалоги с
+          текстовыми сообщениями и не более чем двумя участниками.
+        </p>
+      )}
+      {skipped > 0 && (
+        <p className="mt-4 text-amber-900">
+          Пропущено записей — {skipped}. Среди них могут быть ответы.
+        </p>
+      )}
+      {saved === false && (
+        <p className="mt-3 text-amber-900">Не удалось сохранить правило в браузере.</p>
+      )}
+    </>
+  )
+  const account = sender && (
+    <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+      <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-[#c94318] sm:size-14">
+        <Store size={26} aria-hidden />
+      </div>
+      <div className="min-w-0 flex-1">
+        {senders.length > 1 ? (
+          <select
+            className="select max-w-md"
+            aria-label="Общий отправитель от бизнеса"
+            value={senderIndex}
+            disabled={busy}
+            onChange={(e) => setSenderIndex(Number(e.target.value))}
+          >
+            {senders.map(({ id, name }, i) => (
+              <option value={i} key={id}>
+                {name === id ? name : `${name} · ${id}`}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <p className="text-xl font-extrabold wrap-anywhere sm:text-2xl">{sender.name}</p>
+        )}
+        {sender.id === telegram?.ownerId && <p className="note">Владелец выгрузки Telegram</p>}
+        {!quick && (
+          <p className="note">
+            Участвует в {sender.indices.length} из {dialogs.length} чатов
+          </p>
+        )}
+      </div>
+    </div>
+  )
+  const { from, to } = settings
+  const period = (
+    <details className="group min-w-0">
+      <summary className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        <ChevronDown size={18} aria-hidden className="group-open:rotate-180" />
+        Расширенные настройки
+        <span className="ml-auto font-medium text-muted max-sm:ml-6">
+          {from && `С ${from.split('-').reverse().join('.')} `}
+          {to && `${from ? 'по' : 'По'} ${to.split('-').reverse().join('.')}`}
+          {!from && !to && <span className="max-sm:hidden">Весь период</span>}
+        </span>
+      </summary>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        {(['from', 'to'] as const).map((key) => (
+          <label className="field" key={key}>
+            {key === 'from' ? 'С даты' : 'По дату'}
+            <input
+              type="date"
+              value={settings[key]}
+              disabled={busy}
+              onChange={(e) => {
+                setError('')
+                setSettings({ ...settings, [key]: e.target.value })
+              }}
+            />
+          </label>
+        ))}
+      </div>
+      {from || to ? (
+        <button
+          type="button"
+          className="link mt-3 underline"
+          disabled={busy}
+          onClick={() => {
+            setSettings(defaults)
+            setError('')
+          }}
+        >
+          Сбросить даты
+        </button>
+      ) : (
+        <p className="note mt-3">Оставьте даты пустыми, чтобы учесть весь период.</p>
+      )}
+    </details>
+  )
+  const alert = error && (
+    <p role="alert" className="text-red-800">
+      {error}
+    </p>
+  )
+  if (quick)
+    return (
+      <section className="mx-auto max-w-3xl">
+        {header}
+        <form
+          className="mt-5 grid grid-cols-1 gap-5 rounded-2xl bg-white p-5 sm:gap-7 sm:p-9"
+          onSubmit={(e) => {
+            e.preventDefault()
+            audit()
+          }}
+        >
+          <h1 className="text-[1.625rem] leading-tight font-extrabold tracking-tight text-balance sm:text-4xl">
+            Подтвердите аккаунт бизнеса
+          </h1>
+          {account}
+          <p className="text-sm leading-relaxed sm:text-base">
+            Выберем{' '}
+            <strong>
+              {sender.indices.length} из {dialogs.length} чатов
+            </strong>{' '}
+            с этим аккаунтом. Личные можно исключить вручную.
+          </p>
+          <div className="grid gap-3 max-[360px]:text-sm sm:grid-cols-[1.15fr_1fr]">
+            <button type="submit" className="action confirm-account" disabled={busy}>
+              <Check size={20} strokeWidth={2.5} className="max-[360px]:hidden" aria-hidden />
+              {busy ? 'Считаем…' : 'Подтвердить и рассчитать'}
+            </button>
+            <button
+              type="button"
+              className="action"
+              disabled={busy}
+              onClick={() => {
+                setManual(true)
+                setError('')
+              }}
+            >
+              <SlidersHorizontal size={18} aria-hidden />
+              Настроить вручную
+            </button>
+          </div>
+          <div className="border-t border-slate-200 pt-5">{period}</div>
+          {alert}
+        </form>
+      </section>
+    )
+  return (
+    <section>
+      {header}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="title wrap-anywhere">
+          {multiple ? 'Выберите рабочие диалоги' : dialog.title}
+        </h1>
+        {sender && (
+          <button
+            type="button"
+            className="link underline"
+            disabled={busy}
+            onClick={() => {
+              setManual(false)
+              setError('')
+              window.scrollTo(0, 0)
+            }}
+          >
+            К быстрому выбору
+          </button>
+        )}
+      </div>
+      <p className="mt-2 mb-5 text-muted max-sm:text-sm" aria-live="polite">
         {telegram &&
           multiple &&
           `Telegram · Сообщений — ${dialogs.reduce((n, d) => n + d.messages.length, 0)}. `}
         {multiple
           ? `Выбрано ${selection.size} из ${dialogs.length}`
           : `Текстовых сообщений — ${count}`}
-        . Пропущено записей — {skipped}.
       </p>
-      {telegram && telegram.skippedChats > 0 && (
-        <p className="mb-4 text-amber-900">
-          Пропущено чатов — {telegram.skippedChats}. Учитываем только уникальные личные диалоги с
-          текстовыми сообщениями и не более чем двумя участниками.
-        </p>
-      )}
-      {skipped > 0 && (
-        <p className="mb-4 text-amber-900">
-          Среди пропусков могут быть ответы. Учитываем только прочитанные текстовые сообщения.
-        </p>
-      )}
-      {saved === false && (
-        <p className="mb-3 text-amber-900">Не удалось сохранить правило в браузере.</p>
-      )}
       {sender && (
-        <section className="mb-6 grid items-center gap-4 rounded-2xl bg-indigo-50 p-5 sm:px-7 md:grid-cols-[1fr_auto]">
-          <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold">
-              <UsersRound size={20} className="shrink-0" aria-hidden />
-              Общий аккаунт бизнеса
-            </h2>
-            {senders.length > 1 && (
-              <select
-                className="select mt-3 max-w-md"
-                aria-label="Общий отправитель от бизнеса"
-                value={senderIndex}
-                disabled={busy}
-                onChange={(e) => setSenderIndex(Number(e.target.value))}
-              >
-                {senders.map(({ id, name }, i) => (
-                  <option value={i} key={id}>
-                    {name === id ? name : `${name} · ${id}`}
-                  </option>
-                ))}
-              </select>
-            )}
-            <p className="mt-2 wrap-anywhere">
-              {senders.length === 1 && <strong>{sender.name} </strong>}
-              {sender.id === telegram?.ownerId &&
-                senders.length === 1 &&
-                '(владелец выгрузки Telegram) '}
-              {senders.length === 1 ? 'участвует' : 'Аккаунт участвует'} в {sender.indices.length}{' '}
-              из {dialogs.length} чатов.
-            </p>
-            <p className="note mt-1">
-              Проверьте, что чаты рабочие. Личные можно исключить из списка.
-            </p>
-          </div>
+        <section className="panel mb-6 grid items-center gap-4 md:grid-cols-[1fr_auto]">
+          {account}
           {assigned ? (
             <a href="#analysis-settings" className="action primary">
               Перейти к расчёту
@@ -178,13 +300,13 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
           ) : (
             <button
               type="button"
-              className="action primary"
+              className="action"
               disabled={busy}
-              onClick={assignBusiness}
+              onClick={() => setSelection(selectAccount(sender, selection))}
             >
               {sender.indices.length === dialogs.length
-                ? 'Назначить во всех чатах'
-                : `Назначить в чатах · ${sender.indices.length}`}
+                ? 'Выбрать все чаты'
+                : 'Выбрать чаты аккаунта'}
             </button>
           )}
         </section>
@@ -333,40 +455,18 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
               audit()
             }}
           >
-            <h2 className="text-xl font-extrabold">Параметры анализа</h2>
-            <div className={`grid grid-cols-2 gap-3 ${multiple ? 'md:grid-cols-4' : ''}`}>
-              {(['from', 'to', 'open', 'close'] as const).map((key, i) => (
-                <label className="field" key={key}>
-                  {['С даты', 'По дату', 'Начало дня', 'Конец дня'][i]}
-                  <input
-                    type={i < 2 ? 'date' : 'time'}
-                    value={settings[key]}
-                    disabled={busy}
-                    required={i >= 2}
-                    onChange={(e) => setSettings({ ...settings, [key]: e.target.value })}
-                  />
-                </label>
-              ))}
-            </div>
-            <p className="note">
-              Оставьте даты пустыми для всего периода. Рабочие часы применяются каждый день по
-              местному времени.
-            </p>
+            {period}
             <button type="submit" className="action primary" disabled={!selection.size || busy}>
               {busy ? 'Считаем…' : 'Рассчитать локально'}
             </button>
             {!selection.size && (
               <p className="note">
                 {sender
-                  ? 'Назначьте общий аккаунт или выберите сторону бизнеса хотя бы в одном чате.'
+                  ? 'Выберите чаты аккаунта или укажите, кто отвечает за бизнес хотя бы в одном чате.'
                   : 'Для расчёта укажите, кто отвечает за бизнес в чате.'}
               </p>
             )}
-            {error && (
-              <p role="alert" className="text-red-800">
-                {error}
-              </p>
-            )}
+            {alert}
           </form>
         )}
       </div>
