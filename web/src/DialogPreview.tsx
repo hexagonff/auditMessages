@@ -1,101 +1,321 @@
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
+import type { Session } from './aiClient'
+import { defaults, type Finding, type Selection } from './analysis/audit'
 import { summarizeDialog } from './analysis/dialog'
-import type { Preview } from './import/preview.worker'
+import type { ImportTask } from './import/jobs'
+import type { Dataset, Dialog } from './import/tables'
+import { Report } from './Report'
 
-type Props = { preview: Preview; isDemo: boolean; onReset: () => void }
+type Props = {
+  data: Dataset
+  isDemo: boolean
+  onReset: () => void
+  task: ImportTask
+  session: Session
+  edit?: () => void
+  saved?: boolean
+}
 
-export function DialogPreview({ preview, isDemo, onReset }: Props) {
-  const { participants, messages, skipped } = preview
-  const [business, setBusiness] = useState<string | null | undefined>(isDemo ? 'user2' : undefined)
-  const stats = business === undefined ? null : summarizeDialog(messages, business)
-  const recent = messages.slice(-5)
+export function DialogPreview({ data, isDemo, onReset, task, session, edit, saved }: Props) {
+  const { dialogs, skipped } = data
+  const [index, setIndex] = useState(0)
+  const [page, setPage] = useState(0)
+  const [selection, setSelection] = useState<Selection>(() =>
+    isDemo ? new Map(dialogs.map((_, i) => [i, 'user2'])) : new Map(),
+  )
+  const [settings, setSettings] = useState(defaults)
+  const [findings, setFindings] = useState<Finding[]>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const dialog = dialogs[index]
+  const business = selection.get(index)
+  if (!dialog) return null
+  const multiple = dialogs.length > 1
+  const size = 10
+  const count = dialog.messages.length
+  function select(role: string | null | undefined, bulk = false) {
+    const next = new Map(selection)
+    if (role === undefined) next.delete(index)
+    else if (bulk)
+      dialogs.forEach((item, i) => {
+        if (item.participants.length <= 2 && item.participants.some((p) => p.id === role))
+          next.set(i, role)
+      })
+    else next.set(index, role)
+    setSelection(next)
+  }
+  async function audit() {
+    setBusy(true)
+    setError('')
+    try {
+      if (
+        settings.open >= settings.close ||
+        (settings.from && settings.to && settings.from > settings.to)
+      )
+        throw new Error('Проверьте границы периода и рабочего дня.')
+      setFindings(await task.run('audit', { selection, settings }))
+      window.scrollTo(0, 0)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Ошибка анализа.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (findings)
+    return (
+      <Report
+        initial={findings}
+        dialogs={dialogs}
+        selection={selection}
+        session={session}
+        demo={isDemo}
+        skipped={skipped}
+        back={() => setFindings(undefined)}
+        onReset={onReset}
+      />
+    )
   return (
-    <section className="mx-auto max-w-2xl">
-      <button type="button" className="link" onClick={onReset}>
-        <ArrowLeft size={18} aria-hidden />
-        Закрыть и очистить
-      </button>
+    <section>
+      <div className="flex flex-wrap justify-between gap-3">
+        <button type="button" className="link" onClick={onReset}>
+          <ArrowLeft size={18} aria-hidden />
+          Закрыть и очистить
+        </button>
+        {edit && (
+          <button type="button" className="link" onClick={edit} disabled={busy}>
+            Изменить поля
+          </button>
+        )}
+      </div>
       {isDemo && <p className="mt-5 font-bold text-indigo-700">Демо на вымышленных данных</p>}
-      <h1 className="mt-3 text-3xl font-extrabold wrap-anywhere">{preview.title}</h1>
-      <p className="mt-2 text-muted">
-        Текстовых сообщений — {messages.length}. Пропущено записей — {skipped}.
+      <h1 className="title mt-4 wrap-anywhere">
+        {multiple ? 'Выберите рабочие диалоги' : dialog.title}
+      </h1>
+      <p className="mt-2 mb-5 text-muted">
+        {multiple
+          ? `Выбрано ${selection.size} из ${dialogs.length}`
+          : `Текстовых сообщений — ${count}`}
+        . Пропущено записей — {skipped}.
       </p>
-      {messages.length === 0 ? (
-        <p className="mt-8">В этом чате нет доступных текстовых сообщений. Выберите другой файл.</p>
-      ) : (
-        <>
-          <fieldset className="my-7">
-            <legend className="font-bold">Кто отвечает за бизнес?</legend>
-            <div className="mt-3 flex flex-wrap gap-3">
-              {participants.map(({ id, name }) => (
-                <label key={id} className="action cursor-pointer has-checked:border-indigo-600">
+      {skipped > 0 && (
+        <p className="mb-4 text-amber-900">
+          Среди пропусков могут быть ответы. Учитываем только прочитанные текстовые сообщения.
+        </p>
+      )}
+      {saved === false && (
+        <p className="mb-3 text-amber-900">Не удалось сохранить правило в браузере.</p>
+      )}
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_1.6fr]">
+        {multiple && (
+          <aside className="panel">
+            <h2 className="text-xl font-extrabold">Диалоги</h2>
+            <p className="note my-2">
+              Укажите сторону бизнеса для каждого рабочего чата. Остальные пропустим.
+            </p>
+            {dialogs.slice(page * size, (page + 1) * size).map((item, i) => {
+              const n = page * size + i
+              return (
+                <button
+                  type="button"
+                  key={n}
+                  disabled={busy}
+                  onClick={() => setIndex(n)}
+                  aria-pressed={index === n}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-3 text-left font-bold aria-pressed:bg-slate-100"
+                >
+                  {selection.has(n) && (
+                    <Check aria-label="Выбран" size={18} className="shrink-0 text-emerald-700" />
+                  )}
+                  <span className="truncate">{item.title}</span>
+                  <span className="ml-auto text-sm text-muted">{item.messages.length}</span>
+                </button>
+              )
+            })}
+            {dialogs.length > size && (
+              <div className="mt-3 flex items-center justify-between">
+                <button
+                  type="button"
+                  aria-label="Назад"
+                  className="action"
+                  disabled={page === 0}
+                  onClick={() => {
+                    setPage(page - 1)
+                    setIndex((page - 1) * size)
+                  }}
+                >
+                  <ChevronLeft />
+                </button>
+                <span>
+                  {page + 1} / {Math.ceil(dialogs.length / size)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Дальше"
+                  className="action"
+                  disabled={(page + 1) * size >= dialogs.length}
+                  onClick={() => {
+                    setPage(page + 1)
+                    setIndex((page + 1) * size)
+                  }}
+                >
+                  <ChevronRight />
+                </button>
+              </div>
+            )}
+          </aside>
+        )}
+        <div
+          className={multiple ? 'min-w-0' : 'min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2'}
+        >
+          {multiple && (
+            <h2 className="mb-3 text-2xl font-extrabold wrap-anywhere">{dialog.title}</h2>
+          )}
+          {!count ? (
+            <p>В этом чате нет доступных текстовых сообщений. Выберите другой файл.</p>
+          ) : dialog.participants.length > 2 ? (
+            <p role="alert">
+              Больше двух участников. Выберите столбец с ролью вместо имени отправителя или уточните
+              номер диалога.
+            </p>
+          ) : (
+            <fieldset disabled={busy} className="mb-5">
+              <legend className="font-bold">Кто отвечает за бизнес?</legend>
+              <div className="mt-3 flex flex-wrap gap-3">
+                {dialog.participants.map(({ id, name }) => (
+                  <label
+                    key={id}
+                    className="action max-w-full cursor-pointer has-checked:border-indigo-600"
+                  >
+                    <input
+                      type="radio"
+                      name="business"
+                      checked={business === id}
+                      onChange={() => select(id)}
+                    />
+                    <span className="wrap-anywhere">
+                      {name}
+                      {dialog.participants.every((p) => p.name === name) &&
+                      dialog.participants.length > 1
+                        ? ` · ${id}`
+                        : ''}
+                    </span>
+                  </label>
+                ))}
+                {dialog.participants.length === 1 && (
+                  <label className="action cursor-pointer">
+                    <input
+                      type="radio"
+                      name="business"
+                      checked={business === null}
+                      onChange={() => select(null)}
+                    />
+                    Писал только клиент
+                  </label>
+                )}
+              </div>
+              {multiple && business !== undefined && (
+                <div className="mt-4 flex flex-wrap gap-4">
+                  {business !== null && (
+                    <button
+                      type="button"
+                      className="link underline"
+                      onClick={() => select(business, true)}
+                    >
+                      Выбрать все чаты с этим отправителем от бизнеса
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="link underline"
+                    onClick={() => select(undefined)}
+                  >
+                    Исключить чат
+                  </button>
+                </div>
+              )}
+            </fieldset>
+          )}
+          {count > 0 && <Recent dialog={dialog} business={business} />}
+        </div>
+        {dialogs.some((d) => d.messages.length > 0) && (
+          <form
+            className={`panel grid gap-4 ${multiple ? 'lg:col-span-2' : 'lg:col-start-1 lg:row-start-1'}`}
+            onSubmit={(e) => {
+              e.preventDefault()
+              audit()
+            }}
+          >
+            <h2 className="text-xl font-extrabold">Параметры анализа</h2>
+            <div className={`grid grid-cols-2 gap-3 ${multiple ? 'md:grid-cols-4' : ''}`}>
+              {(['from', 'to', 'open', 'close'] as const).map((key, i) => (
+                <label className="field" key={key}>
+                  {['С даты', 'По дату', 'Начало дня', 'Конец дня'][i]}
                   <input
-                    type="radio"
-                    name="business"
-                    checked={business === id}
-                    onChange={() => setBusiness(id)}
+                    type={i < 2 ? 'date' : 'time'}
+                    value={settings[key]}
+                    disabled={busy}
+                    required={i >= 2}
+                    onChange={(e) => setSettings({ ...settings, [key]: e.target.value })}
                   />
-                  <span className="wrap-anywhere">
-                    {name}
-                    {participants.every((p) => p.name === name) && participants.length > 1
-                      ? ` · ${id}`
-                      : ''}
-                  </span>
                 </label>
               ))}
-              {participants.length === 1 && (
-                <label className="action cursor-pointer">
-                  <input
-                    type="radio"
-                    name="business"
-                    checked={business === null}
-                    onChange={() => setBusiness(null)}
-                  />
-                  Писал только клиент
-                </label>
-              )}
             </div>
-          </fieldset>
-          {stats && (
-            <div role="status" className="mb-6 rounded-xl bg-indigo-50 p-4">
-              <p className="font-bold">
-                {stats.pending
-                  ? 'В конце чата есть сообщения клиента без ответа'
-                  : 'Последнее сообщение от бизнеса'}
+            <p className="note">
+              Оставьте даты пустыми для всего периода. Рабочие часы применяются каждый день по
+              местному времени.
+            </p>
+            <button type="submit" className="action primary" disabled={!selection.size || busy}>
+              {busy ? 'Считаем…' : 'Рассчитать локально'}
+            </button>
+            {error && (
+              <p role="alert" className="text-red-800">
+                {error}
               </p>
-              <p className="mt-1 text-sm">
-                От клиента — {stats.clientMessages}. От бизнеса — {stats.businessMessages}. В конце
-                без ответа — {stats.pending}.
-              </p>
-              {skipped > 0 && (
-                <p className="mt-2 text-sm">
-                  Учитываем только прочитанные текстовые сообщения. Среди пропущенных записей могут
-                  быть ответы.
-                </p>
-              )}
-            </div>
-          )}
-          <h2 className="font-bold">Последние сообщения</h2>
-          <ol className="mt-3 divide-y divide-slate-200 rounded-xl bg-white px-5">
-            {recent.map((message, index) => (
-              <li key={message.id} className="py-4 wrap-anywhere">
-                <div className="mb-1 flex flex-wrap justify-between gap-2 text-sm text-muted">
-                  <span className="font-bold">
-                    {participants.find((p) => p.id === message.senderId)?.name}
-                    {stats && (message.senderId === business ? ' · Бизнес' : ' · Клиент')}
-                  </span>
-                  <span>{new Date(message.timestamp).toLocaleString('ru')}</span>
-                </div>
-                <p className="max-h-40 overflow-auto whitespace-pre-wrap">{message.text}</p>
-                {stats && index >= recent.length - stats.pending && (
-                  <span className="text-sm font-bold text-orange-800">Без ответа</span>
-                )}
-              </li>
-            ))}
-          </ol>
-        </>
-      )}
+            )}
+          </form>
+        )}
+      </div>
     </section>
+  )
+}
+
+function Recent({ dialog, business }: { dialog: Dialog; business: string | null | undefined }) {
+  const stats = business === undefined ? null : summarizeDialog(dialog.messages, business)
+  const recent = dialog.messages.slice(-5)
+  return (
+    <>
+      {stats && (
+        <div role="status" className="mb-5 rounded-xl bg-indigo-50 p-4">
+          <p className="font-bold">
+            {stats.pending
+              ? 'В конце чата есть сообщения клиента без ответа'
+              : 'Последнее сообщение от бизнеса'}
+          </p>
+          <p className="mt-1 text-sm">
+            От клиента — {stats.clientMessages}. От бизнеса — {stats.businessMessages}. В конце без
+            ответа — {stats.pending}.
+          </p>
+        </div>
+      )}
+      <h2 className="font-bold">Последние сообщения</h2>
+      <ol className="mt-3 divide-y divide-slate-200 rounded-xl bg-white px-5">
+        {recent.map((message, index) => (
+          <li key={message.id} className="py-4 wrap-anywhere">
+            <div className="mb-1 flex flex-wrap justify-between gap-2 text-sm text-muted">
+              <span className="font-bold">
+                {dialog.participants.find((p) => p.id === message.senderId)?.name}
+                {stats && (message.senderId === business ? ' · Бизнес' : ' · Клиент')}
+              </span>
+              <span>{new Date(message.timestamp).toLocaleString('ru')}</span>
+            </div>
+            <p className="max-h-40 overflow-auto whitespace-pre-wrap">{message.text}</p>
+            {stats && index >= recent.length - stats.pending && (
+              <span className="text-sm font-bold text-orange-800">Без ответа</span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </>
   )
 }

@@ -1,39 +1,56 @@
 import { CircleHelp, FileUp, LoaderCircle, Play, ReceiptText, ShieldCheck, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { Session } from './aiClient'
+import { clearCache } from './cache'
 import { DialogPreview } from './DialogPreview'
 import { demo } from './import/demo'
-import type { Preview, Result } from './import/preview.worker'
+import { ImportTask, type Jobs } from './import/jobs'
+import { MappingView } from './MappingView'
 
 type State =
   | { mode: 'ready' | 'loading' }
   | { mode: 'error'; error: string }
-  | { mode: 'preview'; data: Preview; demo: boolean }
+  | {
+      mode: 'preview'
+      source: Jobs['read']['output']
+      demo: boolean
+      task: ImportTask
+      session: Session
+    }
 
 export default function App() {
   const [state, setState] = useState<State>({ mode: 'ready' })
   const file = useRef<HTMLInputElement>(null)
   const help = useRef<HTMLDialogElement>(null)
-  const worker = useRef<Worker | null>(null)
-  useEffect(() => () => worker.current?.terminate(), [])
-
-  function load(source: File | 'demo') {
+  const worker = useRef<ImportTask | null>(null)
+  const [notice, setNotice] = useState('')
+  useEffect(() => () => worker.current?.stop(), [])
+  function reset() {
+    worker.current?.stop()
+    worker.current = null
+    if (state.mode === 'preview') state.session.cancel()
+    setState({ mode: 'ready' })
+  }
+  async function load(file: File | 'demo') {
+    setNotice('')
     setState({ mode: 'loading' })
-    const task = new Worker(new URL('./import/preview.worker.ts', import.meta.url), {
-      type: 'module',
-    })
+    const task = new ImportTask()
     worker.current = task
-    function finish(next: State) {
-      task.terminate()
-      worker.current = null
-      setState(next)
+    try {
+      const source = await task.run('read', file)
+      setState({ mode: 'preview', source, demo: file === 'demo', task, session: new Session() })
+    } catch (error) {
+      task.stop()
+      setState({ mode: 'error', error: error instanceof Error ? error.message : 'Ошибка чтения.' })
     }
-    task.onmessage = ({ data }: MessageEvent<Result>) => {
-      if ('error' in data) finish({ mode: 'error', error: data.error })
-      else finish({ mode: 'preview', data: data.preview, demo: source === 'demo' })
+  }
+  async function clear() {
+    try {
+      await clearCache()
+      setNotice('Сохранённые правила и результаты удалены.')
+    } catch {
+      setNotice('Браузер не разрешил очистить хранилище.')
     }
-    task.onerror = () =>
-      finish({ mode: 'error', error: 'Ошибка чтения. Попробуйте загрузить файл ещё раз.' })
-    task.postMessage(source)
   }
 
   return (
@@ -59,11 +76,22 @@ export default function App() {
       </header>
       <main className="my-auto py-8">
         {state.mode === 'preview' ? (
-          <DialogPreview
-            preview={state.data}
-            isDemo={state.demo}
-            onReset={() => setState({ mode: 'ready' })}
-          />
+          state.source.data ? (
+            <DialogPreview
+              data={state.source.data}
+              task={state.task}
+              session={state.session}
+              isDemo={state.demo}
+              onReset={reset}
+            />
+          ) : (
+            <MappingView
+              choices={state.source.choices}
+              task={state.task}
+              session={state.session}
+              onReset={reset}
+            />
+          )
         ) : (
           <div className="grid items-center gap-14 lg:grid-cols-[1.25fr_1fr]">
             <section>
@@ -71,13 +99,13 @@ export default function App() {
                 Кто из клиентов ждёт ответа?
               </h1>
               <p className="mt-6 max-w-md text-lg leading-relaxed text-muted">
-                Загрузите чат из Telegram и укажите, кто отвечает за бизнес. Мы покажем, какие
-                сообщения остались без ответа в конце диалога.
+                Загрузите переписки из Telegram или CRM. Посмотрите, сколько клиенты ждали ответа, и
+                разберите причины отказов с ИИ.
               </p>
               <input
                 ref={file}
                 type="file"
-                accept=".json,application/json"
+                accept=".json,.csv,.xlsx,application/json,text/csv"
                 hidden
                 onChange={(event) => {
                   const picked = event.target.files?.[0]
@@ -97,7 +125,7 @@ export default function App() {
                   ) : (
                     <FileUp aria-hidden size={20} />
                   )}
-                  {state.mode === 'loading' ? 'Загрузка…' : 'Загрузить чат'}
+                  {state.mode === 'loading' ? 'Загрузка…' : 'Загрузить файл'}
                 </button>
                 <button
                   className="action"
@@ -109,7 +137,9 @@ export default function App() {
                   Открыть демо
                 </button>
               </div>
-              <p className="mt-4 text-sm text-muted">Один личный чат в формате JSON до 5 МБ</p>
+              <p className="mt-4 text-sm text-muted">
+                Telegram JSON, таблица JSON, CSV или XLSX · до 5 МБ
+              </p>
               {state.mode === 'error' && (
                 <p role="alert" className="mt-4 font-semibold text-red-800">
                   {state.error}
@@ -142,8 +172,22 @@ export default function App() {
           </div>
         )}
       </main>
-      <footer className="flex items-center gap-2 py-7 text-sm text-muted">
-        <ShieldCheck aria-hidden size={19} /> Переписка остаётся в вашем браузере
+      <footer className="flex flex-wrap items-center justify-between gap-4 py-7 text-sm text-muted">
+        <p className="flex items-center gap-2">
+          <ShieldCheck aria-hidden size={19} className="shrink-0" /> Файл остаётся в браузере. ИИ
+          получает только то, что вы подтвердите.
+        </p>
+        {state.mode === 'preview' && !state.demo && (
+          <p>
+            При закрытии удаляем переписку. Сохранённые правила и оценки можно удалить на главной.
+          </p>
+        )}
+        {state.mode !== 'preview' && state.mode !== 'loading' && (
+          <button type="button" className="link underline" onClick={clear}>
+            Удалить локальные данные
+          </button>
+        )}
+        {notice && <p role="status">{notice}</p>}
       </footer>
       <dialog
         ref={help}
@@ -166,6 +210,11 @@ export default function App() {
             Загрузите сюда файл <b>result.json</b> из папки экспорта.
           </li>
         </ol>
+        <h3 className="mt-5 font-bold">Выгрузка из CRM</h3>
+        <p className="mt-2 text-muted">
+          Подойдёт массив записей JSON, CSV в UTF-8 или первый лист XLSX с заголовками. Нужны текст,
+          дата и отправитель. Для нескольких чатов укажите столбец с номером диалога.
+        </p>
       </dialog>
     </div>
   )

@@ -13,6 +13,7 @@ export default defineConfig(({ mode, command }) => {
   if (ai && !bindings.AI)
     throw new Error('Для режима workers нужны MIMO_ACCOUNT_ID и MIMO_AI_TOKEN в .env.local.')
   return {
+    cacheDir: ai ? '../node_modules/.vite-workers' : undefined,
     worker: { format: 'es' },
     // Подготовим зависимости Web Worker до первого импорта.
     optimizeDeps: { include: ['zod', 'dexie', 'xlsx', 'papaparse', 'fflate'] },

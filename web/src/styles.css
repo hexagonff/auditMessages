@@ -79,3 +79,34 @@ button:not(:disabled) {
     transform: rotate(2deg);
   }
 }
+
+.panel {
+  @apply min-w-0 rounded-2xl bg-white p-5 sm:p-7;
+}
+.field {
+  @apply flex min-w-0 flex-col gap-1.5 text-sm font-bold;
+}
+.field input,
+.field select,
+.select {
+  @apply min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-base font-medium text-ink;
+}
+.note {
+  @apply text-sm leading-relaxed text-muted;
+}
+.title {
+  @apply text-3xl font-extrabold tracking-tight text-balance sm:text-4xl;
+}
+.check {
+  @apply flex items-start gap-2 text-sm leading-relaxed font-semibold;
+}
+input[type="radio"],
+input[type="checkbox"] {
+  @apply size-4 shrink-0 accent-ink;
+}
+.check input {
+  margin-top: 0.2rem;
+}
+summary {
+  @apply cursor-pointer font-bold;
+}
