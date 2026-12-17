@@ -1,5 +1,5 @@
 import { ArrowLeft, WandSparkles } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { budget, type Mapping } from '../../shared/ai'
 import type { Session } from './aiClient'
 import { remember } from './cache'
@@ -34,6 +34,14 @@ function Fields({
 }: Props & { choice: Choice; index: number; onSelect: (index: number) => void }) {
   const [rule, setRule] = useState(choice.rule)
   const [data, setData] = useState<Dataset>()
+  const [reviewChat, setReviewChat] = useState(false)
+  const chatSelect = useRef<HTMLSelectElement>(null)
+  useEffect(() => {
+    if (reviewChat && !data) {
+      chatSelect.current?.focus({ preventScroll: true })
+      chatSelect.current?.scrollIntoView({ block: 'center' })
+    }
+  }, [reviewChat, data])
   const [consent, setConsent] = useState(false)
   const [pending, setPending] = useState<'ai' | 'apply'>()
   const busy = !!pending
@@ -60,7 +68,7 @@ function Fields({
         setSuggestionNote(
           same
             ? 'ИИ предложил те же поля. При необходимости измените их вручную.'
-            : 'ИИ предложил поля. Сверьте результат с примерами.',
+            : 'ИИ предложил поля. Их можно изменить вручную.',
         )
       } else {
         const result = await task.run('apply', { index, rule })
@@ -81,7 +89,10 @@ function Fields({
         task={task}
         session={session}
         onReset={onReset}
-        edit={() => setData(undefined)}
+        edit={(review) => {
+          setReviewChat(review)
+          setData(undefined)
+        }}
         saved={saved}
       />
     )
@@ -197,10 +208,23 @@ function Fields({
           )}
         </section>
         <section className="panel grid gap-3">
+          {choice.sample && (
+            <p className="note">
+              ИИ может ошибиться при выборе полей. Сверьте их с примерами из файла.
+            </p>
+          )}
           {(Object.keys(labels) as Array<keyof Mapping>).map((field) => (
-            <label key={field} className="field">
-              {labels[field]}
+            <div key={field} className="field">
+              <label htmlFor={`mapping-${field}`}>{labels[field]}</label>
               <select
+                id={`mapping-${field}`}
+                ref={field === 'chat' ? chatSelect : undefined}
+                aria-describedby={field === 'chat' ? 'chat-hint' : undefined}
+                className={
+                  field === 'chat' && reviewChat
+                    ? 'focus:outline-3 focus:outline-offset-2 focus:outline-indigo-600'
+                    : undefined
+                }
                 value={rule[field]}
                 disabled={busy}
                 onChange={(e) => {
@@ -222,10 +246,16 @@ function Fields({
                   </option>
                 ))}
               </select>
-            </label>
+              {field === 'chat' && (
+                <p id="chat-hint" className="note font-normal">
+                  {reviewChat && choice.headers.includes('↑.thread_path')
+                    ? 'Выберите «↑.thread_path», если путь одинаков для обоих участников и у каждого чата свой.'
+                    : 'У каждого чата должен быть свой номер, общий для клиента и бизнеса.'}
+                </p>
+              )}
+            </div>
           ))}
           <p className="note">
-            Для нескольких чатов выберите номер диалога, общий для клиента и бизнеса.{' '}
             {choice.headers.some((key) => key.startsWith('↑.')) &&
               'Поля со знаком ↑ относятся к родительской записи. '}
             Правило сохранится в этом браузере.

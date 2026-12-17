@@ -6,6 +6,7 @@ import {
   ChevronRight,
   SlidersHorizontal,
   Store,
+  TriangleAlert,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { Session } from './aiClient'
@@ -20,7 +21,7 @@ type Props = {
   onReset: () => void
   task: ImportTask
   session: Session
-  edit?: () => void | Promise<void>
+  edit: (reviewChat: boolean) => void | Promise<void>
   saved?: boolean
 }
 
@@ -49,6 +50,7 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
   const multiple = dialogs.length > 1
   const size = 10
   const count = dialog.messages.length
+  const ambiguous = !quick && count > 0 && dialog.participants.length > 2
   function select(role: string | null | undefined) {
     const next = new Map(selection)
     if (role === undefined) next.delete(index)
@@ -56,12 +58,12 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
     setSelection(next)
   }
   async function editFields() {
-    if (!edit || busy) return
+    if (busy) return
     setBusy(true)
     setEditError('')
     try {
-      await edit()
-      window.scrollTo(0, 0)
+      await edit(ambiguous)
+      if (!ambiguous) window.scrollTo(0, 0)
     } catch (err) {
       setEditError(err instanceof Error ? err.message : 'Не удалось открыть поля.')
     } finally {
@@ -106,7 +108,7 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
           <ArrowLeft size={18} className="max-[360px]:hidden" aria-hidden />
           Закрыть и очистить
         </button>
-        {edit && (
+        {!ambiguous && (
           <button type="button" className="link" onClick={editFields} disabled={busy}>
             Изменить поля
           </button>
@@ -260,6 +262,33 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
         </form>
       </section>
     )
+  const fieldWarning = ambiguous && (
+    <div className="grid gap-4 rounded-2xl border border-orange-200 bg-orange-50 p-5 sm:p-6">
+      <div role="alert" className="grid gap-3 text-sm leading-relaxed max-sm:leading-5">
+        <h2 className="flex items-center gap-2 text-xl leading-tight font-extrabold">
+          <TriangleAlert size={22} className="shrink-0 text-orange-800" aria-hidden />
+          Проверьте настройки полей
+        </h2>
+        <p>
+          В чате больше двух участников. Возможно, несколько переписок объединились в одну. Чтобы
+          разделить их, измените поле <strong>«Номер диалога»</strong>.
+        </p>
+        <p>
+          Если отвечают несколько менеджеров, выберите столбец с ролями в поле
+          <strong> «Отправитель или роль»</strong>.
+        </p>
+      </div>
+      <button
+        type="button"
+        className="action primary max-sm:px-2 max-sm:text-sm"
+        onClick={editFields}
+        disabled={busy}
+      >
+        <ArrowLeft size={18} className="shrink-0 max-[360px]:hidden" aria-hidden />
+        Вернуться и исправить поля
+      </button>
+    </div>
+  )
   return (
     <section>
       {header}
@@ -312,6 +341,7 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
         </section>
       )}
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_1.6fr]">
+        {!multiple && fieldWarning}
         {multiple && (
           <aside className="panel">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -390,11 +420,8 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
           )}
           {!count ? (
             <p>В этом чате нет доступных текстовых сообщений. Выберите другой файл.</p>
-          ) : dialog.participants.length > 2 ? (
-            <p role="alert">
-              Больше двух участников. Выберите столбец с ролью вместо имени отправителя или уточните
-              номер диалога.
-            </p>
+          ) : ambiguous ? (
+            multiple && <div className="mb-5">{fieldWarning}</div>
           ) : (
             <fieldset disabled={busy} className="mb-5">
               <legend className="font-bold">
@@ -446,7 +473,7 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
           )}
           {count > 0 && <Recent dialog={dialog} business={business} />}
         </div>
-        {dialogs.some((d) => d.messages.length > 0) && (
+        {dialogs.some((d) => d.messages.length > 0 && d.participants.length <= 2) && (
           <form
             id="analysis-settings"
             className={`panel grid gap-4 ${multiple ? 'lg:col-span-2' : 'lg:col-start-1 lg:row-start-1'}`}
@@ -461,9 +488,11 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
             </button>
             {!selection.size && (
               <p className="note">
-                {sender
-                  ? 'Выберите чаты аккаунта или укажите, кто отвечает за бизнес хотя бы в одном чате.'
-                  : 'Для расчёта укажите, кто отвечает за бизнес в чате.'}
+                {ambiguous
+                  ? 'Для расчёта выберите другой чат или исправьте настройки полей.'
+                  : sender
+                    ? 'Выберите чаты аккаунта или укажите, кто отвечает за бизнес хотя бы в одном чате.'
+                    : 'Для расчёта укажите, кто отвечает за бизнес в чате.'}
               </p>
             )}
             {alert}
