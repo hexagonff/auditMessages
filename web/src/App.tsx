@@ -1,4 +1,12 @@
-import { CircleHelp, FileUp, LoaderCircle, Play, ReceiptText, ShieldCheck, X } from 'lucide-react'
+import {
+  CircleHelp,
+  FileJson,
+  FileUp,
+  LoaderCircle,
+  ReceiptText,
+  ShieldCheck,
+  X,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Session } from './aiClient'
 import { clearCache } from './cache'
@@ -13,7 +21,6 @@ type State =
   | {
       mode: 'preview'
       source: Jobs['read']['output']
-      demo: boolean
       task: ImportTask
       session: Session
     }
@@ -38,7 +45,7 @@ export default function App() {
     worker.current = task
     try {
       const source = await task.run('read', file)
-      setState({ mode: 'preview', source, demo: file === 'demo', task, session: new Session() })
+      setState({ mode: 'preview', source, task, session: new Session(file === 'demo') })
     } catch (error) {
       task.stop()
       setState({ mode: 'error', error: error instanceof Error ? error.message : 'Ошибка чтения.' })
@@ -75,22 +82,22 @@ export default function App() {
         </button>
       </header>
       <main className="my-auto py-8">
+        {state.mode === 'preview' && state.session.demo && (
+          <p className="mb-5 text-sm font-bold text-indigo-700">
+            Демо-файл · Вымышленные переписки и примеры ответов ИИ без расхода квоты.
+          </p>
+        )}
         {state.mode === 'preview' ? (
           state.source.data ? (
             <DialogPreview
               data={state.source.data}
               task={state.task}
               session={state.session}
-              isDemo={state.demo}
               onReset={reset}
-              edit={
-                state.demo
-                  ? undefined
-                  : async () => {
-                      const choices = await state.task.run('remap', undefined)
-                      setState({ ...state, source: { choices } })
-                    }
-              }
+              edit={async () => {
+                const choices = await state.task.run('remap', undefined)
+                setState({ ...state, source: { choices } })
+              }}
             />
           ) : (
             <MappingView
@@ -141,8 +148,8 @@ export default function App() {
                   disabled={state.mode === 'loading'}
                   onClick={() => load('demo')}
                 >
-                  <Play size={17} aria-hidden fill="currentColor" />
-                  Открыть демо · 20 диалогов
+                  <FileJson size={20} aria-hidden />
+                  Использовать демо-файл
                 </button>
               </div>
               <p className="mt-4 text-sm text-muted">
@@ -185,7 +192,7 @@ export default function App() {
           <ShieldCheck aria-hidden size={19} className="shrink-0" /> Файл остаётся в браузере. ИИ
           получает только то, что вы подтвердите.
         </p>
-        {state.mode === 'preview' && !state.demo && (
+        {state.mode === 'preview' && !state.session.demo && (
           <p>
             При закрытии удаляем переписку. Сохранённые правила и оценки можно удалить на главной.
           </p>

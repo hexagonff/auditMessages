@@ -132,8 +132,7 @@ export async function inspect(
     rows.at(-1)?.text ?? '',
   )
   finding.priority = signal ? 3 : pending && !neutral ? 2 : waits.some((n) => n >= 60) ? 1 : 0
-  // В демо есть готовые оценки и для обычных покупок без признаков проблемы.
-  if (!finding.priority && !demo) return finding
+  if (!finding.priority) return finding
   const names = [...new Set(dialog.participants.flatMap((p) => [p.name, p.id]))]
   for (const [i, row] of rows.entries()) {
     finding.fragment.push({

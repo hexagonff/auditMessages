@@ -1,7 +1,7 @@
-import { mappingSchema, sampleSchema, supported } from '../../../shared/ai'
+import { mappingSchema, sampleSchema } from '../../../shared/ai'
 import { type Finding, inspect } from '../analysis/audit'
 import { keyFor, lookup } from '../cache'
-import { demoDecision, demoSource } from './demoAudit'
+import { demoFile } from './demoAudit'
 import type { Choice, Jobs } from './jobs'
 import { checkMapping, describe, guess, normalize } from './mapping'
 import { type Dataset, readSource, type Table } from './tables'
@@ -13,8 +13,8 @@ let original: Dataset | undefined
 let demo = false
 
 async function preview(table: Table): Promise<Choice> {
-  const key = await keyFor('mapping', [table.name, table.headers])
-  const cached = mappingSchema.safeParse(await lookup(key))
+  const key = demo ? '' : await keyFor('mapping', [table.name, table.headers])
+  const cached = mappingSchema.safeParse(key ? await lookup(key) : undefined)
   let rule = guess(table.headers)
   let saved = false
   if (cached.success) {
@@ -41,17 +41,18 @@ type Job = { [K in keyof Jobs]: { method: K; input: Jobs[K]['input'] } }[keyof J
 async function run(job: Job) {
   if (job.method === 'read') {
     demo = job.input === 'demo'
-    const source = job.input === 'demo' ? demoSource() : await readSource(job.input)
+    const file = job.input === 'demo' ? demoFile() : job.input
+    const source = await readSource(file)
     if (Array.isArray(source)) {
       tables = source
       return { choices: await Promise.all(source.map(preview)) }
     }
     data = source
-    if (job.input !== 'demo') telegramFile = job.input
+    telegramFile = file
     return { choices: [], data }
   }
   if (job.method === 'remap') {
-    if (!telegramFile || demo) throw new Error('Нет файла для подбора полей.')
+    if (!telegramFile) throw new Error('Нет файла для подбора полей.')
     const source = await readSource(telegramFile, true)
     if (!Array.isArray(source)) throw new Error('Не удалось прочитать таблицу сообщений.')
     const choices = await Promise.all(source.map(preview))
@@ -67,10 +68,6 @@ async function run(job: Job) {
       if (!dialog) throw new Error('Проверьте выбор диалогов.')
       const result = await inspect(dialog, index, business, job.input.settings, demo)
       if (!result) continue
-      if (demo && business === 'user2' && result.ids.length === dialog.messages.length) {
-        const decision = demoDecision(index)
-        if (supported(decision, result.fragment)) result.decision = decision
-      }
       findings.push(result)
     }
     return findings.sort((a, b) => b.priority - a.priority)

@@ -9,7 +9,6 @@ import { Report } from './Report'
 
 type Props = {
   data: Dataset
-  isDemo: boolean
   onReset: () => void
   task: ImportTask
   session: Session
@@ -17,21 +16,19 @@ type Props = {
   saved?: boolean
 }
 
-export function DialogPreview({ data, isDemo, onReset, task, session, edit, saved }: Props) {
+export function DialogPreview({ data, onReset, task, session, edit, saved }: Props) {
   const { dialogs, skipped, telegram } = data
   const [index, setIndex] = useState(0)
   const [page, setPage] = useState(0)
-  const [selection, setSelection] = useState<Selection>(() =>
-    isDemo ? new Map(dialogs.map((_, i) => [i, 'user2'])) : new Map(),
-  )
+  const [selection, setSelection] = useState<Selection>(() => new Map())
   const [settings, setSettings] = useState(defaults)
   const [findings, setFindings] = useState<Finding[]>()
   const [error, setError] = useState('')
   const [editError, setEditError] = useState('')
   const [busy, setBusy] = useState(false)
   const senders = useMemo(
-    () => (isDemo || dialogs.length < 2 ? [] : commonSenders(dialogs, telegram?.ownerId)),
-    [dialogs, isDemo, telegram],
+    () => (dialogs.length < 2 ? [] : commonSenders(dialogs, telegram?.ownerId)),
+    [dialogs, telegram],
   )
   const [senderIndex, setSenderIndex] = useState(0)
   const sender = senders[senderIndex]
@@ -91,7 +88,6 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
         dialogs={dialogs}
         selection={selection}
         session={session}
-        demo={isDemo}
         skipped={skipped}
         back={() => setFindings(undefined)}
         onReset={onReset}
@@ -115,7 +111,6 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
           {editError}
         </p>
       )}
-      {isDemo && <p className="mt-5 font-bold text-indigo-700">Демо на вымышленных данных</p>}
       <h1 className="title mt-4 wrap-anywhere">
         {multiple ? 'Выберите рабочие диалоги' : dialog.title}
       </h1>
@@ -199,7 +194,7 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
           <aside className="panel">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xl font-extrabold">Диалоги</h2>
-              {selection.size > 0 && !isDemo && (
+              {selection.size > 0 && (
                 <button
                   type="button"
                   className="link underline"

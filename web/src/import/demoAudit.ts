@@ -1,6 +1,7 @@
-import type { Decision } from '../../../shared/ai'
+import { type Decision, supported } from '../../../shared/ai'
+import type { Finding } from '../analysis/audit'
 import { demo } from './demo'
-import { previewTelegram } from './telegram'
+import type { Dialog } from './tables'
 
 type Example = {
   name: string
@@ -290,31 +291,57 @@ const examples: Example[] = [
   },
 ]
 
-export function demoSource() {
-  return {
-    dialogs: [
-      previewTelegram(demo),
-      ...examples.map(({ name, client, wait, lines }, i) => {
-        const start = new Date(2025, 9, 9 + Math.floor((i + 1) / 3), 9 + ((i + 1) % 3) * 3, i)
-        return previewTelegram({
-          id: 102 + i,
-          name,
-          messages: lines.map((text, j) => ({
-            id: j + 1,
-            type: 'message',
-            from: j % 2 ? 'Цветочная' : client,
-            from_id: j % 2 ? 'user2' : `client${i + 1}`,
-            date_unixtime: start.getTime() / 1000 + (j ? wait + (j - 1) * 3 : 0) * 60,
-            text,
-          })),
-        })
-      }),
-    ],
-    skipped: 0,
-  }
+function demoChats() {
+  return [
+    { ...demo, type: 'personal_chat' },
+    ...examples.map(({ name, client, wait, lines }, i) => {
+      const start = new Date(2025, 9, 9 + Math.floor((i + 1) / 3), 9 + ((i + 1) % 3) * 3, i)
+      return {
+        id: 102 + i,
+        type: 'personal_chat',
+        name,
+        messages: lines.map((text, j) => ({
+          id: j + 1,
+          type: 'message',
+          from: j % 2 ? 'Цветочная' : client,
+          from_id: j % 2 ? 'user2' : `client${i + 1}`,
+          date_unixtime: start.getTime() / 1000 + (j ? wait + (j - 1) * 3 : 0) * 60,
+          text,
+        })),
+      }
+    }),
+  ]
 }
 
-export function demoDecision(index: number): Decision {
+export function demoFile() {
+  const archive = { personal_information: { user_id: 2 }, chats: { list: demoChats() } }
+  return new File([JSON.stringify(archive)], 'result.json', { type: 'application/json' })
+}
+
+// После смены полей номера диалогов могут измениться. Сверяем все реплики и их роли.
+export function demoResults(batch: Finding[], dialogs: Dialog[]) {
+  const chats = demoChats()
+  const results = new Map<number, Decision>()
+  for (const [position, row] of batch.entries()) {
+    const messages = dialogs[row.index]?.messages
+    if (!messages || messages.length !== row.fragment.length) continue
+    const index = chats.findIndex(
+      (chat) =>
+        chat.messages.length === messages.length &&
+        chat.messages.every(
+          (message, i) =>
+            message.text === messages[i]?.text &&
+            row.fragment[i]?.role === (message.from_id === 'user2' ? 'business' : 'client'),
+        ),
+    )
+    if (index < 0) continue
+    const decision = demoDecision(index)
+    if (supported(decision, row.fragment)) results.set(position, decision)
+  }
+  return results
+}
+
+function demoDecision(index: number): Decision {
   if (index === 0)
     return {
       outcome: 'unknown',

@@ -12,6 +12,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('не отправляет демо-файл в API даже при подтверждении и не списывает запросы', async () => {
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  const session = new Session(true)
+  await expect(session.map(fields, true)).rejects.toThrow('демо')
+  await expect(session.analyze(fragment, true)).rejects.toThrow('демо')
+  await expect(session.analyzeBatch([fragment, fragment], true)).rejects.toThrow('демо')
+  expect(fetch).not.toHaveBeenCalled()
+  expect(session.remaining).toBe(budget)
+})
+
 it('не отправляет данные без согласия и разрешает повторный подбор после сбоя', async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 503 }))
   vi.stubGlobal('fetch', fetch)

@@ -11,7 +11,6 @@ type Props = {
   dialogs: Dialog[]
   selection: Selection
   session: Session
-  demo: boolean
   skipped: number
   back: () => void
   onReset: () => void
@@ -23,16 +22,8 @@ function outcome(f: Finding) {
   return f.decision.outcome === 'won' ? 'Покупка' : 'Исход неясен'
 }
 
-export function Report({
-  initial,
-  dialogs,
-  selection,
-  session,
-  demo,
-  skipped,
-  back,
-  onReset,
-}: Props) {
+export function Report({ initial, dialogs, selection, session, skipped, back, onReset }: Props) {
+  const { demo } = session
   const [results, setResults] = useState(initial)
   const [ticket, setTicket] = useState('')
   const [filter, setFilter] = useState<number[]>()
@@ -54,10 +45,10 @@ export function Report({
 
   const { candidates, queue, tooLong, plan } = useMemo(() => {
     const tooLong = results.filter((item) => item.tooLong)
-    const candidates = results.filter((item) => !item.tooLong && (demo || item.priority > 0))
+    const candidates = results.filter((item) => !item.tooLong && item.priority > 0)
     const queue = candidates.filter((item) => !item.decision)
     return { candidates, queue, tooLong, plan: batches(queue, session.remaining) }
-  }, [demo, results, session.remaining])
+  }, [results, session.remaining])
   const checked = candidates.length - queue.length
   const requests: Finding[][] = []
   let available = 0
@@ -79,7 +70,7 @@ export function Report({
     list.current?.scrollIntoView()
   }
   async function classify() {
-    if (!consent || busy || demo || !requests.length) return
+    if (!consent || busy || !requests.length) return
     stopped.current = false
     setConsent(false)
     setNotice('')
@@ -89,10 +80,12 @@ export function Report({
       for (const [i, batch] of requests.entries()) {
         if (stopped.current) break
         setProgress({ current: i + 1, total: requests.length })
-        const decisions = await session.analyzeBatch(
-          batch.map((row) => row.fragment),
-          consent,
-        )
+        const decisions = demo
+          ? (await import('./import/demoAudit')).demoResults(batch, dialogs)
+          : await session.analyzeBatch(
+              batch.map((row) => row.fragment),
+              consent,
+            )
         if (stopped.current) break
         skippedResults += batch.length - decisions.size
         const updates = new Map<number, Finding>()
@@ -101,7 +94,7 @@ export function Report({
           const row = batch[position]
           if (!row) continue
           updates.set(row.index, { ...row, decision })
-          writes.push(remember(row.key, decision))
+          if (!demo) writes.push(remember(row.key, decision))
         }
         setResults((previous) => previous.map((f) => updates.get(f.index) ?? f))
         if ((await Promise.all(writes)).includes(false)) saved = false
@@ -110,7 +103,9 @@ export function Report({
         setNotice(
           [
             skippedResults
-              ? `Диалогов без подтверждённой оценки — ${skippedResults}. Автоматически повторять запросы не будем.`
+              ? demo
+                ? `Диалогов без подходящего примера — ${skippedResults}. Проверьте поля и убедитесь, что за бизнес отвечает «Цветочная».`
+                : `Диалогов без подтверждённой оценки — ${skippedResults}. Автоматически повторять запросы не будем.`
               : '',
             saved ? '' : 'Не все оценки удалось сохранить. Они доступны до закрытия.',
           ]
@@ -151,11 +146,6 @@ export function Report({
           Закрыть и очистить
         </button>
       </div>
-      {demo && (
-        <p className="mt-5 font-bold text-indigo-700">
-          Демо · вымышленные диалоги и готовые примеры оценок без обращения к ИИ
-        </p>
-      )}
       <h1 className="title mt-5">Разбор переписок</h1>
       <p className="note my-3">
         Диалогов за период — {results.length} из {selection.size}. Последовательные сообщения
@@ -242,18 +232,15 @@ export function Report({
               )}
             </section>
             <section className="panel">
-              <h2 className="text-xl font-extrabold">
-                {demo ? 'Примеры оценок' : 'Проверка с ИИ'}
-              </h2>
+              <h2 className="text-xl font-extrabold">Проверка с ИИ</h2>
               <p role="status" className="mt-2 font-semibold">
                 {!candidates.length
                   ? 'Нет диалогов для проверки.'
                   : `${queue.length ? 'Частичный анализ' : 'Проверено'} · ${checked} из ${candidates.length} отобранных диалогов`}
               </p>
               <p className="note mt-2">
-                {demo
-                  ? 'Для полных диалогов с исходными ролями подготовлены примеры покупок, отказов и обращений с неясным исходом. Демо не расходует запросы к ИИ.'
-                  : 'Отбираем по признакам отказа, сообщениям без ответа и ожиданию от часа в рабочее время. Другие причины можно пропустить.'}
+                Отбираем по признакам отказа, сообщениям без ответа и ожиданию от часа в рабочее
+                время. Другие причины можно пропустить.
               </p>
               {tooLong.length > 0 && (
                 <div className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
@@ -275,8 +262,7 @@ export function Report({
                   Восстановлено из кеша — {results.filter((r) => r.cached).length}
                 </p>
               )}
-              {!demo &&
-                queue.length > 0 &&
+              {queue.length > 0 &&
                 !busy &&
                 (session.remaining > 0 ? (
                   <>
@@ -297,18 +283,28 @@ export function Report({
                       </select>
                     </label>
                     <p className="mt-3 font-bold">
-                      Запросов к ИИ — {requests.length} из {session.remaining}
+                      {demo ? 'Запросов для такого объёма' : 'Запросов к ИИ'} — {requests.length} из{' '}
+                      {session.remaining}
                     </p>
-                    <p className="note mt-3">
-                      Для оценки исходов и причин отказа Cloudflare Workers AI получит все сообщения
-                      за выбранный период из показанных чатов с ролями и временными номерами. До{' '}
-                      {messageLength} символов из каждой реплики. Лимит — {fragmentSize} сообщений
-                      на чат и до {batchSize} чатов на запрос в зависимости от объёма текста.
-                      Проверьте фрагменты — автоматическая обработка может пропустить имена и
-                      контакты. Оценки сохраняются в браузере.
-                    </p>
+                    {demo ? (
+                      <p className="note mt-3">
+                        В демо покажем примеры оценок выбранных чатов. Данные останутся в браузере,
+                        запросы не спишутся.
+                      </p>
+                    ) : (
+                      <p className="note mt-3">
+                        Для оценки исходов и причин отказа Cloudflare Workers AI получит все
+                        сообщения за выбранный период из показанных чатов с ролями и временными
+                        номерами. До {messageLength} символов из каждой реплики. Лимит —{' '}
+                        {fragmentSize} сообщений на чат и до {batchSize} чатов на запрос в
+                        зависимости от объёма текста. Проверьте фрагменты — автоматическая обработка
+                        может пропустить имена и контакты. Оценки сохраняются в браузере.
+                      </p>
+                    )}
                     <details className="my-3 text-sm">
-                      <summary>Проверить отправляемые фрагменты</summary>
+                      <summary>
+                        {demo ? 'Проверить фрагменты' : 'Проверить отправляемые фрагменты'}
+                      </summary>
                       <div className="max-h-72 overflow-auto">
                         {selected.map((row) => (
                           <div
@@ -334,7 +330,9 @@ export function Report({
                         checked={consent}
                         onChange={(e) => setConsent(e.target.checked)}
                       />
-                      Разрешаю отправить показанные фрагменты для анализа
+                      {demo
+                        ? 'Использовать показанные фрагменты для пробного анализа'
+                        : 'Разрешаю отправить показанные фрагменты для анализа'}
                     </label>
                     <button
                       type="button"
