@@ -454,9 +454,7 @@ function Evidence({
         <div className="mt-4 wrap-anywhere">
           {decision && (
             <div className="mb-3 rounded-lg bg-orange-50 p-4">
-              <b>
-                {outcome(row)} · {Math.round(decision.confidence * 100)}%
-              </b>
+              <b>{outcome(row)}</b>
               <p>
                 {decision.intent}. {decision.reason}
               </p>
