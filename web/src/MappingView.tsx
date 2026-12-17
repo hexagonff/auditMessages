@@ -136,9 +136,9 @@ function Fields({
             <div className="mt-6 border-t border-dashed border-slate-300 pt-5">
               <h2 className="font-bold">Помочь с незнакомыми полями?</h2>
               <p className="note my-2">
-                Cloudflare Workers AI получит типы значений из первых {Math.min(5, choice.total)}{' '}
-                строк, число разных значений и знакомые слова из заголовков. Содержимое ячеек
-                останется здесь.
+                Cloudflare Workers AI получит подсказки из заголовков, вложенность полей, типы и
+                схему повторов значений в {Math.min(5, choice.total)} строках с начала и конца
+                таблицы. Содержимое ячеек останется здесь.
               </p>
               <label className="check">
                 <input
@@ -194,7 +194,10 @@ function Fields({
             </label>
           ))}
           <p className="note">
-            Правило сохранится в этом браузере. Если в файле несколько диалогов, укажите их номер.
+            Для нескольких чатов выберите номер диалога, общий для клиента и бизнеса.{' '}
+            {choice.headers.some((key) => key.startsWith('↑.')) &&
+              'Поля со знаком ↑ относятся к родительской записи. '}
+            Правило сохранится в этом браузере.
           </p>
           <button
             type="button"

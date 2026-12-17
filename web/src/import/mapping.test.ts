@@ -1,6 +1,7 @@
 import { zipSync } from 'fflate'
 import { expect, it } from 'vitest'
 import { utils, write } from 'xlsx'
+import { sampleSchema } from '../../../shared/ai'
 import { checkMapping, describe, guess, normalize, timestamp } from './mapping'
 import { jsonTables, readSource } from './tables'
 import { excelRows } from './xlsx'
@@ -35,6 +36,30 @@ it('переносит родительский ID диалога, сохран�
   expect(() => normalize(table, { ...rule, id: 3 })).toThrow()
   expect(() => checkMapping({ ...table, rows: table.rows.slice(0, 1) }, rule)).toThrow()
 })
+it('показывает ИИ вложенность и повторы без значений и отклоняет группировку по автору', () => {
+  const cases = ['first-private-key', 'second-private-key'].map((id) => ({
+    id,
+    entries: Array.from({ length: 24 }, (_, i) => ({
+      id: i + 1,
+      from: i % 2 ? 'Оператор' : `Гость ${id}`,
+      from_id: i % 2 ? 'operator-555' : `guest-${id}`,
+      text: 'Частный текст',
+      date: '2026-03-01T10:00',
+    })),
+  }))
+  const table = jsonTables({ cases })[0]
+  if (!table) throw new Error()
+  const sample = sampleSchema.parse(describe(table))
+  expect(sample[0]).toMatchObject({ hint: 'id', parent: false, pattern: [0, 1, 2, 3, 4] })
+  expect(sample[5]).toMatchObject({ hint: 'id', parent: true, pattern: [0, 0, 0, 3, 3] })
+  expect(sample[2]).toMatchObject({ hint: 'from id', parent: false, pattern: [0, 1, 0, 3, 1] })
+  expect(JSON.stringify(sample)).not.toMatch(/Оператор|Гость|555|private|Частный|2026/)
+  const rule = { text: 3, time: 4, sender: 1, chat: 5, id: 0 }
+  expect(checkMapping(table, rule)).toEqual(rule)
+  expect(() => checkMapping(table, { ...rule, chat: 2 })).toThrow('↑.id')
+  expect(() => checkMapping(table, { ...rule, chat: -1 })).toThrow('↑.id')
+})
+
 it('разбирает CSV с кавычками и переводами строк и отклоняет несуществующую дату', async () => {
   const source =
     'chat_id;sender;text;time\n1;клиент;"тест;\nответ";01.03.2026 10:00\n1;менеджер;ок;1770000000000\n1;клиент;ошибка;31.02.2026'

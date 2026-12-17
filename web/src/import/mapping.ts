@@ -97,9 +97,16 @@ const hints = new Set(
     ' ',
   ),
 )
+// Первые строки нередко относятся только к одному чату.
+function sampleRows(rows: string[][], limit: number) {
+  if (rows.length <= limit) return rows
+  return [...rows.slice(0, Math.ceil(limit / 2)), ...rows.slice(-Math.floor(limit / 2))]
+}
+
 export function describe(table: Table): Sample {
+  const rows = sampleRows(table.rows, 5)
   return table.headers.map((header, i) => {
-    const values = table.rows.slice(0, 5).map((row) => row[i]?.trim() ?? '')
+    const values = rows.map((row) => row[i]?.trim() ?? '')
     return {
       hint: header
         .replace(/([a-z])([A-Z])/g, '$1 $2')
@@ -120,6 +127,8 @@ export function describe(table: Table): Sample {
         return value.length > 22 || value.includes(' ') ? 'text' : 'short'
       }),
       distinct: new Set(values.filter(Boolean)).size,
+      parent: header.startsWith('↑.'),
+      pattern: values.map((value) => values.indexOf(value)),
     }
   })
 }
@@ -185,8 +194,29 @@ export function normalize(table: Table, rule: Mapping): Dataset {
 
 // Проверяем на разных сообщениях и отказываемся от неподходящего автоматического правила.
 export function checkMapping(table: Table, rule: Mapping) {
-  const sample = normalize({ ...table, rows: table.rows.slice(0, 20) }, rule)
+  const rows = sampleRows(table.rows, 20)
+  const sample = normalize({ ...table, rows }, rule)
   if (sample.dialogs.reduce((n, d) => n + d.messages.length, 0) < 2)
     throw new Error('Не удалось подтвердить соответствие на двух сообщениях. Укажите поля вручную.')
+  const chat = guess(table.headers).chat
+  if (
+    chat >= 0 &&
+    chat !== rule.chat &&
+    (sample.dialogs.length === 1 || sample.dialogs.every((d) => d.participants.length === 1))
+  ) {
+    const groups = new Map<string, Set<string>>()
+    for (const row of rows) {
+      const key = row[chat]?.trim()
+      const author = row[rule.sender]?.trim()
+      if (!key || !author) continue
+      const authors = groups.get(key) ?? new Set<string>()
+      authors.add(author)
+      groups.set(key, authors)
+    }
+    if (groups.size > 1 && [...groups.values()].some((authors) => authors.size === 2))
+      throw new Error(
+        `Проверьте «Номер диалога». В поле «${table.headers[chat]}» видны общие номера для обеих сторон.`,
+      )
+  }
   return rule
 }

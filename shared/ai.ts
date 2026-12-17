@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const model = '@cf/zai-org/glm-4.7-flash'
-export const version = `${model}:v2`
+export const version = { mapping: `${model}:v3`, decision: `${model}:v2` }
 export const budget = 5
 export const maxFields = 128
 
@@ -25,17 +25,26 @@ export function validColumns(mapping: Mapping, length: number) {
   return Object.values(mapping).every((i) => i < length)
 }
 
-const fieldSchema = z.strictObject({
-  hint: z
-    .string()
-    .max(48)
-    .regex(/^[\p{L} ]*$/u),
-  types: z
-    .array(z.enum(['empty', 'date', 'number', 'text', 'short', 'role', 'unix']))
-    .min(2)
-    .max(5),
-  distinct: z.int().min(0).max(5),
-})
+const fieldSchema = z
+  .strictObject({
+    hint: z
+      .string()
+      .max(48)
+      .regex(/^[\p{L} ]*$/u),
+    types: z
+      .array(z.enum(['empty', 'date', 'number', 'text', 'short', 'role', 'unix']))
+      .min(2)
+      .max(5),
+    distinct: z.int().min(0).max(5),
+    parent: z.boolean().optional(),
+    pattern: z.array(z.int().min(0).max(4)).min(2).max(5).optional(),
+  })
+  .refine(
+    ({ pattern, types }) =>
+      !pattern ||
+      (pattern.length === types.length &&
+        pattern.every((first, i) => first <= i && pattern[first] === first)),
+  )
 export const sampleSchema = z.array(fieldSchema).min(3).max(32)
 export type Sample = z.infer<typeof sampleSchema>
 const snippet = z.strictObject({

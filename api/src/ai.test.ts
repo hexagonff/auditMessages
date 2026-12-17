@@ -99,3 +99,17 @@ it('сдерживает серию обращений с новыми иден�
     expect((await send({ session: crypto.randomUUID() })).status).toBe(i === 10 ? 429 : 200)
   expect(run).toHaveBeenCalledTimes(10)
 })
+
+it('передаёт модели признаки родительского поля и отвергает значения вне образца', async () => {
+  const { send, run } = harness()
+  const sample = [
+    ...fields,
+    { hint: 'id', parent: true, pattern: [0, 0], types: ['number', 'number'], distinct: 1 },
+  ]
+  const invalid = [...fields, { ...sample[3], pattern: [0, 2] }]
+  expect((await send({ fields: invalid }, 'normalize')).status).toBe(400)
+  expect(run).not.toHaveBeenCalled()
+  run.mockResolvedValueOnce({ response: { ...mapping, chat: 3 } })
+  expect((await send({ fields: sample }, 'normalize')).status).toBe(200)
+  expect(JSON.parse(run.mock.calls[0]?.[1].messages[1].content)).toEqual({ fields: sample })
+})
