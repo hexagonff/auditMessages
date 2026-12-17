@@ -1,14 +1,58 @@
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
+import {
+  analyzeRequest,
+  decisionSchema,
+  mappingSchema,
+  normalizeRequest,
+  supported,
+  validColumns,
+} from '../../shared/ai'
+import { type AiBinding, infer } from './ai'
+import { type Limits, reserve } from './quota'
 
-const app = new Hono()
+export { Quota } from './quota'
+
+const app = new Hono<{ Bindings: { AI?: AiBinding; LIMITS?: Limits } }>()
 const health = z.object({ status: z.literal('ok') }).parse({ status: 'ok' })
 const errorSchema = z.object({ error: z.string().min(1) })
 
 app.get('/api/health', (c) => c.json(health))
 
-app.on('POST', ['/api/normalize', '/api/analyze'], (c) =>
-  c.json(errorSchema.parse({ error: 'ИИ пока не подключён.' }), 501),
+const error = (message: string) => errorSchema.parse({ error: message })
+app.onError((_e, c) => c.json(error('ИИ недоступен.'), 503))
+app.on(
+  'POST',
+  ['/api/normalize', '/api/analyze'],
+  async (c, next) => {
+    if (!c.env?.AI || !c.env.LIMITS) return c.json(error('ИИ пока не подключён.'), 501)
+    if (c.req.header('content-type')?.split(';')[0] !== 'application/json')
+      return c.json(error('Ожидается JSON.'), 415)
+    c.header('Cache-Control', 'no-store')
+    await next()
+  },
+  bodyLimit({ maxSize: 12 * 1024, onError: (c) => c.json(error('Слишком большой запрос.'), 413) }),
+  async (c) => {
+    const normalize = c.req.path === '/api/normalize'
+    const body = await c.req.json().catch(() => null)
+    const result = (normalize ? normalizeRequest : analyzeRequest).safeParse(body)
+    if (!result.success) return c.json(error('Проверьте данные и согласие.'), 400)
+    const { AI, LIMITS } = c.env
+    if (!AI || !LIMITS) return c.json(error('ИИ пока не подключён.'), 501)
+    const data = result.data
+    if (!(await reserve(LIMITS, data.session, normalize ? 'normalize' : 'analyze')))
+      return c.json(error('Лимит ИИ исчерпан.'), 429)
+    if ('fields' in data) {
+      const output = mappingSchema.safeParse(await infer(AI, { fields: data.fields }))
+      if (output.success && validColumns(output.data, data.fields.length))
+        return c.json(output.data)
+    } else {
+      const output = decisionSchema.safeParse(await infer(AI, { messages: data.messages }))
+      if (output.success && supported(output.data, data.messages)) return c.json(output.data)
+    }
+    return c.json(error('Не удалось проверить результат ИИ.'), 502)
+  },
 )
 
 app.notFound((c) => c.json(errorSchema.parse({ error: 'Маршрут не найден.' }), 404))
