@@ -21,7 +21,10 @@ const errorSchema = z.object({ error: z.string().min(1) })
 app.get('/api/health', (c) => c.json(health))
 
 const error = (message: string) => errorSchema.parse({ error: message })
-app.onError((_e, c) => c.json(error('ИИ недоступен.'), 503))
+app.onError((cause, c) => {
+  if ('status' in cause && cause.status === 429) return c.json(error('Лимит ИИ исчерпан.'), 429)
+  return c.json(error('ИИ недоступен.'), 503)
+})
 app.on(
   'POST',
   ['/api/normalize', '/api/analyze'],

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const model = '@cf/zai-org/glm-4.7-flash'
-export const version = `${model}:v1`
+export const version = `${model}:v2`
 export const budget = 5
 export const maxFields = 128
 
@@ -58,13 +58,18 @@ export const decisionSchema = z.strictObject({
   reason: z.string().trim().min(1).max(180),
   confidence: z.number().min(0).max(1),
   evidence: z.array(snippet.shape.id).min(1).max(6),
+  refusal: z.string().trim().max(160).optional(),
 })
 export type Decision = z.infer<typeof decisionSchema>
 export function supported(decision: Decision, rows: Fragment) {
-  return (
-    decision.evidence.every((id) => rows[id - 1]?.id === id) &&
-    (decision.outcome !== 'lost' || decision.evidence.some((id) => rows[id - 1]?.role === 'client'))
-  )
+  if (!decision.evidence.every((id) => rows[id - 1]?.id === id)) return false
+  if (decision.outcome !== 'lost') return true
+  const quote = decision.refusal
+  if (!quote || quote.length < 3) return false
+  return decision.evidence.some((id) => {
+    const row = rows[id - 1]
+    return row?.role === 'client' && row.text.includes(quote)
+  })
 }
 
 const consent = { consent: z.literal(true), session: z.uuid() }

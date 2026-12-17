@@ -8,6 +8,7 @@ const messages = [
 ]
 const verdict = {
   outcome: 'lost',
+  refusal: 'Не беру',
   evidence: [1],
   category: 'Цена',
   confidence: 0.91,
@@ -68,6 +69,7 @@ it('отклоняет чужие номера, отсутствие подтв�
   for (const response of [
     { ...verdict, evidence: [3] },
     { ...verdict, evidence: [2] },
+    { ...verdict, refusal: 'Такой фразы нет' },
     'not json',
   ]) {
     run.mockResolvedValueOnce({ response })
@@ -75,6 +77,9 @@ it('отклоняет чужие номера, отсутствие подтв�
   }
   run.mockRejectedValueOnce(new Error())
   expect((await send()).status).toBe(503)
+  const limited = harness()
+  limited.run.mockRejectedValueOnce(Object.assign(new Error(), { status: 429 }))
+  expect((await limited.send()).status).toBe(429)
 })
 it('проверяет поля и разрешает одно распознавание в общем бюджете', async () => {
   const { send, run } = harness()
