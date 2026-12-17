@@ -1,4 +1,4 @@
-import { mappingSchema, sampleSchema } from '../../../shared/ai'
+import { mappingSchema, sampleSchema, supported } from '../../../shared/ai'
 import { type Finding, inspect } from '../analysis/audit'
 import { keyFor, lookup } from '../cache'
 import { demoDecision, demoSource } from './demoAudit'
@@ -54,8 +54,10 @@ async function run(job: Job) {
       if (!dialog) throw new Error('Проверьте выбор диалогов.')
       const result = await inspect(dialog, index, business, job.input.settings, demo)
       if (!result) continue
-      if (demo && business === 'user2' && result.ids.length === 3)
-        result.decision = demoDecision(index)
+      if (demo && business === 'user2' && result.ids.length === dialog.messages.length) {
+        const decision = demoDecision(index)
+        if (supported(decision, result.fragment)) result.decision = decision
+      }
       findings.push(result)
     }
     return findings.sort((a, b) => b.priority - a.priority)

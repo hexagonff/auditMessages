@@ -131,7 +131,8 @@ export async function inspect(
     ids: [],
     key: '',
   }
-  if (!priority) return finding
+  // В демо есть готовые оценки и для обычных покупок без признаков проблемы.
+  if (!priority && (!demo || lastClient < 0)) return finding
   const names = [...new Set(dialog.participants.flatMap((p) => [p.name, p.id]))]
   const context = recent.some((m) => m.senderRole === 'client')
     ? recent

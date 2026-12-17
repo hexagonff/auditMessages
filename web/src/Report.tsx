@@ -52,7 +52,7 @@ export function Report({
     [session],
   )
 
-  const candidates = results.filter((item) => item.priority > 0)
+  const candidates = demo ? results : results.filter((item) => item.priority > 0)
   const checked = candidates.filter((item) => item.decision).length
   const queue = candidates.filter((item) => !item.decision)
   const available = Math.min(queue.length, session.remaining * batchSize)
@@ -243,8 +243,9 @@ export function Report({
                   : `${queue.length ? 'Частичный анализ' : 'Проверено'} · ${checked} из ${candidates.length} отобранных диалогов`}
               </p>
               <p className="note mt-2">
-                Отбираем по признакам отказа, сообщениям без ответа и ожиданию от часа в рабочее
-                время. Другие причины можно пропустить.
+                {demo
+                  ? 'Для полных диалогов с исходными ролями подготовлены примеры покупок, отказов и обращений с неясным исходом. Демо не расходует запросы к ИИ.'
+                  : 'Отбираем по признакам отказа, сообщениям без ответа и ожиданию от часа в рабочее время. Другие причины можно пропустить.'}
               </p>
               {results.some((r) => r.cached) && (
                 <p className="mt-2 text-sm text-emerald-800">

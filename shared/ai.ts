@@ -3,7 +3,7 @@ import { z } from 'zod'
 export const model = '@cf/zai-org/glm-4.7-flash'
 export const version = { mapping: `${model}:v3`, decision: `${model}:v3` }
 export const budget = 5
-export const batchSize = 10
+export const batchSize = 20
 export const fragmentSize = 6
 export const maxFields = 128
 

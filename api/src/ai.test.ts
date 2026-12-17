@@ -65,9 +65,9 @@ it('проверяет согласие, размер и схему до спи�
   expect(await (await send()).json()).toEqual(verdict)
   expect(run.mock.calls[0]?.[1].messages[1].content).toBe(JSON.stringify({ messages }))
 })
-it('проверяет пакет до списания квоты и отправляет 10 полных фрагментов одним вызовом', async () => {
+it('проверяет пакет до списания квоты и отправляет 20 полных фрагментов одним вызовом', async () => {
   const { send, run } = harness()
-  const dialogs = Array.from({ length: 10 }, (_, i) =>
+  const dialogs = Array.from({ length: 20 }, (_, i) =>
     Array.from({ length: fragmentSize }, (_, j) => ({
       id: j + 1,
       role: j % 2 ? 'business' : 'client',
@@ -98,12 +98,12 @@ it('проверяет пакет до списания квоты и отпра
   expect(await res.json()).toEqual({ results: results.map((item) => ({ ...item, evidence: [1] })) })
   expect(run).toHaveBeenCalledTimes(1)
   const call = run.mock.calls[0]?.[1]
-  expect(call.max_completion_tokens).toBeGreaterThan(512)
+  expect(call.max_completion_tokens).toBe(512 * 20)
   const payload = JSON.parse(call.messages[1].content)
   expect(Object.keys(payload)).toEqual(['dialogs'])
-  expect(payload.dialogs).toHaveLength(10)
-  expect(payload.dialogs[9]).toMatchObject({ dialogId: 10 })
-  expect(payload.dialogs[9].messages[5].id).toBe(60)
+  expect(payload.dialogs).toHaveLength(20)
+  expect(payload.dialogs[19]).toMatchObject({ dialogId: 20 })
+  expect(payload.dialogs[19].messages[5].id).toBe(120)
   for (let i = 1; i < budget; i++) expect((await send({ dialogs })).status).toBe(200)
   expect((await send({ dialogs })).status).toBe(429)
   expect(run).toHaveBeenCalledTimes(budget)

@@ -19,7 +19,7 @@ it('не делает запросов без согласия и не повт�
   await expect(session.map(fields, false)).rejects.toThrow()
   await expect(session.analyze(fragment, false)).rejects.toThrow()
   await expect(session.analyzeBatch([fragment, fragment], false)).rejects.toThrow()
-  await expect(session.analyzeBatch(Array(11).fill(fragment), true)).rejects.toThrow()
+  await expect(session.analyzeBatch(Array(21).fill(fragment), true)).rejects.toThrow()
   expect(fetch).not.toHaveBeenCalled()
   await expect(session.map(fields, true)).rejects.toThrow('недоступен')
   await expect(session.map(fields, true)).rejects.toThrow('Лимит')
@@ -35,7 +35,7 @@ const verdict = {
   confidence: 1,
 }
 
-it('проверяет 30 чатов за 3 запроса, сопоставляет по номерам и обрабатывает остаток', async () => {
+it('проверяет 30 чатов за 2 запроса, сопоставляет по номерам и обрабатывает остаток', async () => {
   const fetch = vi.fn(async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body))
     if (body.messages) return Response.json(verdict)
@@ -52,18 +52,19 @@ it('проверяет 30 чатов за 3 запроса, сопоставля
   vi.stubGlobal('fetch', fetch)
   const session = new Session()
   const groups = batches(Array<Fragment>(30).fill(fragment))
-  expect(groups.map((group) => group.length)).toEqual([10, 10, 10])
+  expect(groups.map((group) => group.length)).toEqual([20, 10])
   for (const group of groups) {
     const items = await session.analyzeBatch(group, true)
-    expect(items.size).toBe(10)
+    expect(items.size).toBe(group.length)
     expect(items.get(0)).toEqual({ ...verdict, reason: 'Причина 0' })
-    expect(items.get(9)).toEqual({ ...verdict, reason: 'Причина 9' })
+    const last = group.length - 1
+    expect(items.get(last)).toEqual({ ...verdict, reason: `Причина ${last}` })
   }
-  expect(fetch).toHaveBeenCalledTimes(3)
-  expect(session.remaining).toBe(2)
-  expect(batches(Array(23)).map((group) => group.length)).toEqual([10, 10, 3])
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(session.remaining).toBe(3)
+  expect(batches(Array(41)).map((group) => group.length)).toEqual([20, 20, 1])
   expect((await session.analyzeBatch([fragment], true)).get(0)).toEqual(verdict)
-  expect(fetch).toHaveBeenCalledTimes(4)
+  expect(fetch).toHaveBeenCalledTimes(3)
 })
 
 it('перепроверяет ответы API, не смещает позиции при пропусках и не повторяет запросы', async () => {

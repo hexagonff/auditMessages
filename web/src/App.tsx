@@ -134,7 +134,7 @@ export default function App() {
                   onClick={() => load('demo')}
                 >
                   <Play size={17} aria-hidden fill="currentColor" />
-                  Открыть демо
+                  Открыть демо · 20 диалогов
                 </button>
               </div>
               <p className="mt-4 text-sm text-muted">
