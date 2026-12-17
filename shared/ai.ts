@@ -1,8 +1,10 @@
 import { z } from 'zod'
 
 export const model = '@cf/zai-org/glm-4.7-flash'
-export const version = { mapping: `${model}:v3`, decision: `${model}:v2` }
+export const version = { mapping: `${model}:v3`, decision: `${model}:v3` }
 export const budget = 5
+export const batchSize = 10
+export const fragmentSize = 6
 export const maxFields = 128
 
 const column = z.int().min(0).lt(maxFields)
@@ -48,14 +50,14 @@ const fieldSchema = z
 export const sampleSchema = z.array(fieldSchema).min(3).max(32)
 export type Sample = z.infer<typeof sampleSchema>
 const snippet = z.strictObject({
-  id: z.int().min(1).max(6),
+  id: z.int().min(1).max(fragmentSize),
   role: z.enum(['client', 'business']),
   text: z.string().trim().min(1).max(280),
 })
 export const fragmentSchema = z
   .array(snippet)
   .min(1)
-  .max(6)
+  .max(fragmentSize)
   .refine(
     (rows) => rows.every((row, i) => row.id === i + 1) && rows.some((row) => row.role === 'client'),
   )
@@ -66,7 +68,7 @@ export const decisionSchema = z.strictObject({
   category: z.string().trim().min(1).max(48),
   reason: z.string().trim().min(1).max(180),
   confidence: z.number().min(0).max(1),
-  evidence: z.array(snippet.shape.id).min(1).max(6),
+  evidence: z.array(snippet.shape.id).min(1).max(fragmentSize),
   refusal: z.string().trim().max(160).optional(),
 })
 export type Decision = z.infer<typeof decisionSchema>
@@ -84,3 +86,43 @@ export function supported(decision: Decision, rows: Fragment) {
 const consent = { consent: z.literal(true), session: z.uuid() }
 export const normalizeRequest = z.strictObject({ ...consent, fields: sampleSchema })
 export const analyzeRequest = z.strictObject({ ...consent, messages: fragmentSchema })
+export const batchRequest = z.strictObject({
+  ...consent,
+  dialogs: z.array(fragmentSchema).min(1).max(batchSize),
+})
+
+const dialogId = z.int().min(1).max(batchSize)
+const resultId = z.object({ dialogId })
+const batchItem = decisionSchema.extend({ dialogId })
+const modelItem = batchItem.extend({
+  evidence: z
+    .array(
+      z
+        .int()
+        .min(1)
+        .max(batchSize * fragmentSize),
+    )
+    .min(1)
+    .max(fragmentSize),
+})
+const envelope = z.strictObject({ results: z.array(z.unknown()).min(1).max(batchSize) })
+
+// У модели номера реплик уникальны во всём пакете. В браузере и кеше они локальны для чата.
+export function verifiedResults(raw: unknown, dialogs: Fragment[], source: 'model' | 'api') {
+  const parsed = envelope.safeParse(raw)
+  if (!parsed.success) return []
+  const items = parsed.data.results
+  const ids = items.map((item) => resultId.safeParse(item).data?.dialogId)
+  const accepted: z.infer<typeof batchItem>[] = []
+  for (const item of items) {
+    const result = (source === 'model' ? modelItem : batchItem).safeParse(item)
+    if (!result.success) continue
+    const { dialogId, ...decision } = result.data
+    const rows = dialogs[dialogId - 1]
+    if (!rows || ids.indexOf(dialogId) !== ids.lastIndexOf(dialogId)) continue
+    if (source === 'model')
+      decision.evidence = decision.evidence.map((id) => id - (dialogId - 1) * fragmentSize)
+    if (supported(decision, rows)) accepted.push({ dialogId, ...decision })
+  }
+  return accepted
+}

@@ -1,6 +1,9 @@
 import {
   analyzeRequest,
+  batchRequest,
+  batchSize,
   budget,
+  type Decision,
   decisionSchema,
   type Fragment,
   mappingSchema,
@@ -8,10 +11,18 @@ import {
   type Sample,
   supported,
   validColumns,
+  verifiedResults,
 } from '../../shared/ai'
 
 const invalid = 'Ответ ИИ не прошёл проверку.'
 const quota = 'Лимит ИИ исчерпан.'
+
+export function batches<T>(rows: T[]) {
+  const groups: T[][] = []
+  for (let i = 0; i < rows.length; i += batchSize) groups.push(rows.slice(i, i + batchSize))
+  return groups
+}
+
 export class Session {
   readonly id = crypto.randomUUID?.() ?? ''
   remaining = budget
@@ -21,14 +32,14 @@ export class Session {
     this.active?.abort()
   }
 
-  private async send(route: 'normalize' | 'analyze', body: unknown) {
+  private async send(route: 'normalize' | 'analyze', body: unknown, timeout = 30000) {
     if (!this.remaining || (route === 'normalize' && this.mapped)) throw new Error(quota)
     if (this.active) throw new Error('Дождитесь завершения запроса.')
     this.remaining--
     if (route === 'normalize') this.mapped = true
     const controller = new AbortController()
     this.active = controller
-    const timer = setTimeout(() => controller.abort(), 30000)
+    const timer = setTimeout(() => controller.abort(), timeout)
     try {
       const response = await fetch(`/api/${route}`, {
         method: 'POST',
@@ -67,5 +78,21 @@ export class Session {
     const result = decisionSchema.safeParse(await this.send('analyze', input.data))
     if (!result.success || !supported(result.data, messages)) throw new Error(invalid)
     return result.data
+  }
+
+  async analyzeBatch(dialogs: Fragment[], consent: boolean) {
+    if (!this.id) throw new Error('Для работы с ИИ откройте приложение по HTTPS или на localhost.')
+    const input = batchRequest.safeParse({ consent, session: this.id, dialogs })
+    if (!input.success) throw new Error('Проверьте согласие и фрагменты.')
+    const results = new Map<number, Decision>()
+    if (dialogs.length === 1 && dialogs[0]) {
+      results.set(0, await this.analyze(dialogs[0], consent))
+      return results
+    }
+    const response = await this.send('analyze', input.data, 90000)
+    for (const { dialogId, ...decision } of verifiedResults(response, input.data.dialogs, 'api'))
+      results.set(dialogId - 1, decision)
+    if (!results.size) throw new Error(invalid)
+    return results
   }
 }

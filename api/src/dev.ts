@@ -29,7 +29,7 @@ export function devBindings(account?: string, token?: string) {
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
           redirect: 'error',
-          signal: AbortSignal.timeout(28000),
+          signal: AbortSignal.timeout(Number(body.max_completion_tokens) > 512 ? 88000 : 28000),
         },
       )
       if (!response.ok)

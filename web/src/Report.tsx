@@ -1,6 +1,7 @@
 import { ArrowLeft, ChevronDown } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { Session } from './aiClient'
+import { batchSize, fragmentSize } from '../../shared/ai'
+import { batches, type Session } from './aiClient'
 import { categories, type Finding, isRisk, type Selection } from './analysis/audit'
 import { remember } from './cache'
 import type { Dialog } from './import/tables'
@@ -35,8 +36,9 @@ export function Report({
   const [results, setResults] = useState(initial)
   const [ticket, setTicket] = useState('')
   const [filter, setFilter] = useState<number[]>()
-  const [limit, setLimit] = useState(session.remaining)
-  const [busy, setBusy] = useState(false)
+  const [limit, setLimit] = useState(session.remaining * batchSize)
+  const [progress, setProgress] = useState<{ current: number; total: number }>()
+  const busy = !!progress
   const [notice, setNotice] = useState('')
   const [consent, setConsent] = useState(false)
   const [page, setPage] = useState(0)
@@ -53,7 +55,9 @@ export function Report({
   const candidates = results.filter((item) => item.priority > 0)
   const checked = candidates.filter((item) => item.decision).length
   const queue = candidates.filter((item) => !item.decision)
-  const batch = queue.slice(0, Math.min(limit, session.remaining))
+  const available = Math.min(queue.length, session.remaining * batchSize)
+  const selected = queue.slice(0, Math.min(limit, available))
+  const requests = batches(selected)
   const groups = categories(results)
   const risk = results.filter(isRisk)
   const waits = results.flatMap((item) => item.waits)
@@ -67,27 +71,48 @@ export function Report({
     list.current?.scrollIntoView()
   }
   async function classify() {
-    if (!consent || busy || demo) return
+    if (!consent || busy || demo || !requests.length) return
     stopped.current = false
-    setBusy(true)
     setConsent(false)
     setNotice('')
     let saved = true
+    let skippedResults = 0
     try {
-      for (const row of batch) {
+      for (const [i, batch] of requests.entries()) {
         if (stopped.current) break
-        const decision = await session.analyze(row.fragment, consent)
-        if (stopped.current) break
-        if (!(await remember(row.key, decision))) saved = false
-        setResults((previous) =>
-          previous.map((f) => (f.index === row.index ? { ...f, decision } : f)),
+        setProgress({ current: i + 1, total: requests.length })
+        const decisions = await session.analyzeBatch(
+          batch.map((row) => row.fragment),
+          consent,
         )
+        if (stopped.current) break
+        skippedResults += batch.length - decisions.size
+        const updates = new Map<number, Finding>()
+        const writes = []
+        for (const [position, decision] of decisions) {
+          const row = batch[position]
+          if (!row) continue
+          updates.set(row.index, { ...row, decision })
+          writes.push(remember(row.key, decision))
+        }
+        setResults((previous) => previous.map((f) => updates.get(f.index) ?? f))
+        if ((await Promise.all(writes)).includes(false)) saved = false
       }
-      if (!saved) setNotice('Браузер не смог сохранить оценку. Она доступна до закрытия.')
+      if (!stopped.current)
+        setNotice(
+          [
+            skippedResults
+              ? `Диалогов без подтверждённой оценки — ${skippedResults}. Автоматически повторять запросы не будем.`
+              : '',
+            saved ? '' : 'Не все оценки удалось сохранить. Они доступны до закрытия.',
+          ]
+            .filter(Boolean)
+            .join(' '),
+        )
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'ИИ недоступен.')
+      if (!stopped.current) setNotice(error instanceof Error ? error.message : 'ИИ недоступен.')
     } finally {
-      setBusy(false)
+      setProgress(undefined)
     }
   }
   const metrics = [
@@ -232,33 +257,34 @@ export function Report({
                 (session.remaining > 0 ? (
                   <>
                     <label className="field mt-4">
-                      Лимит этой проверки
+                      Сколько диалогов проверить
                       <select
-                        value={batch.length}
+                        value={selected.length}
                         onChange={(e) => {
                           setLimit(Number(e.target.value))
                           setConsent(false)
                         }}
                       >
-                        {Array.from(
-                          { length: Math.min(session.remaining, queue.length) },
-                          (_, i) => i + 1,
-                        ).map((n) => (
+                        {Array.from({ length: available }, (_, i) => i + 1).map((n) => (
                           <option key={n} value={n}>
-                            {n} из {session.remaining} оставшихся запросов
+                            {n} из {queue.length}
                           </option>
                         ))}
                       </select>
                     </label>
+                    <p className="mt-3 font-bold">
+                      Запросов к ИИ — {requests.length} из {session.remaining}
+                    </p>
                     <p className="note mt-3">
-                      Для определения причин и исходов Cloudflare Workers AI получит до 6 реплик на
-                      диалог, роли и временные номера. Контакты и имена скрываем автоматически, но
-                      возможны пропуски. Оценки сохраняются в браузере.
+                      Cloudflare Workers AI определит исходы и причины отказов. В одном запросе до{' '}
+                      {batchSize} диалогов, по {fragmentSize} реплик или меньше, с ролями и
+                      временными номерами. Проверьте фрагменты — автоматическая обработка может
+                      пропустить имена и контакты. Оценки сохраняются в браузере.
                     </p>
                     <details className="my-3 text-sm">
                       <summary>Проверить отправляемые фрагменты</summary>
                       <div className="max-h-72 overflow-auto">
-                        {batch.map((row) => (
+                        {selected.map((row) => (
                           <div
                             key={row.index}
                             className="my-3 border-l-2 border-orange-400 pl-3 wrap-anywhere"
@@ -290,7 +316,7 @@ export function Report({
                       disabled={!consent}
                       onClick={classify}
                     >
-                      Разобрать с ИИ · {batch.length}
+                      Разобрать с ИИ · {selected.length}
                     </button>
                   </>
                 ) : (
@@ -298,18 +324,23 @@ export function Report({
                     Лимит запросов исчерпан. Локальные показатели сохранены.
                   </p>
                 ))}
-              {busy && (
-                <button
-                  type="button"
-                  className="action mt-4"
-                  onClick={() => {
-                    stopped.current = true
-                    session.cancel()
-                    setNotice('Проверка остановлена.')
-                  }}
-                >
-                  Остановить проверку
-                </button>
+              {progress && (
+                <>
+                  <p role="status" className="mt-4 font-bold">
+                    Запрос {progress.current} из {progress.total}
+                  </p>
+                  <button
+                    type="button"
+                    className="action mt-4"
+                    onClick={() => {
+                      stopped.current = true
+                      session.cancel()
+                      setNotice('Проверка остановлена.')
+                    }}
+                  >
+                    Остановить проверку
+                  </button>
+                </>
               )}
               {notice && (
                 <p role="alert" className="mt-3 font-bold text-amber-900">

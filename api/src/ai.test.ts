@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { budget } from '../../shared/ai'
+import { batchSize, budget, fragmentSize } from '../../shared/ai'
 import app, { Quota } from './index'
 
 const messages = [
@@ -47,7 +47,7 @@ function harness() {
         body: JSON.stringify({
           session,
           consent: true,
-          ...(path === 'analyze' ? { messages } : { fields }),
+          ...(path === 'normalize' ? { fields } : 'dialogs' in content ? {} : { messages }),
           ...content,
         }),
       },
@@ -59,10 +59,73 @@ it('проверяет согласие, размер и схему до спи�
   const { send, run } = harness()
   expect((await send({ consent: false })).status).toBe(400)
   expect((await send({ messages: [] })).status).toBe(400)
-  expect((await send({ archive: 'x'.repeat(13000) })).status).toBe(413)
+  expect((await send({ archive: 'x'.repeat(13000) }, 'normalize')).status).toBe(413)
+  expect((await send({ archive: 'x'.repeat(13000 * batchSize) })).status).toBe(413)
   expect(run).not.toHaveBeenCalled()
   expect(await (await send()).json()).toEqual(verdict)
   expect(run.mock.calls[0]?.[1].messages[1].content).toBe(JSON.stringify({ messages }))
+})
+it('проверяет пакет до списания квоты и отправляет 10 полных фрагментов одним вызовом', async () => {
+  const { send, run } = harness()
+  const dialogs = Array.from({ length: 10 }, (_, i) =>
+    Array.from({ length: fragmentSize }, (_, j) => ({
+      id: j + 1,
+      role: j % 2 ? 'business' : 'client',
+      text: `Не беру ${i}.`.padEnd(280, 'я'),
+    })),
+  )
+  for (const data of [
+    { dialogs: [] },
+    { dialogs: [...dialogs, messages] },
+    { dialogs, consent: false },
+    { dialogs, messages },
+    { dialogs: [messages, [{ ...messages[0], role: 'business' }]] },
+    { dialogs: [messages, [{ ...messages[0], id: 2 }]] },
+  ])
+    expect((await send(data)).status).toBe(400)
+  expect(run).not.toHaveBeenCalled()
+  const results = dialogs
+    .map((_, i) => ({
+      ...verdict,
+      dialogId: i + 1,
+      evidence: [i * fragmentSize + 1],
+      refusal: `Не беру ${i}`,
+    }))
+    .reverse()
+  run.mockResolvedValue({ response: { results } })
+  const res = await send({ dialogs })
+  expect(res.status).toBe(200)
+  expect(await res.json()).toEqual({ results: results.map((item) => ({ ...item, evidence: [1] })) })
+  expect(run).toHaveBeenCalledTimes(1)
+  const call = run.mock.calls[0]?.[1]
+  expect(call.max_completion_tokens).toBeGreaterThan(512)
+  const payload = JSON.parse(call.messages[1].content)
+  expect(Object.keys(payload)).toEqual(['dialogs'])
+  expect(payload.dialogs).toHaveLength(10)
+  expect(payload.dialogs[9]).toMatchObject({ dialogId: 10 })
+  expect(payload.dialogs[9].messages[5].id).toBe(60)
+  for (let i = 1; i < budget; i++) expect((await send({ dialogs })).status).toBe(200)
+  expect((await send({ dialogs })).status).toBe(429)
+  expect(run).toHaveBeenCalledTimes(budget)
+})
+
+it('при частичном ответе сохраняет только однозначные оценки с опорой на свой чат', async () => {
+  const { send, run } = harness()
+  const dialogs = Array.from({ length: 6 }, () => messages)
+  const results = [
+    { ...verdict, dialogId: 3, evidence: [13] },
+    { ...verdict, dialogId: 1 },
+    { ...verdict, dialogId: 1, category: 'Доставка' },
+    { ...verdict, dialogId: 2, evidence: [1] },
+    { ...verdict, dialogId: 4, evidence: [19], refusal: 'Чужой текст' },
+    { ...verdict, dialogId: 5, evidence: [26] },
+    { ...verdict, dialogId: 7, evidence: [37] },
+    null,
+  ]
+  run.mockResolvedValueOnce({ response: { results } })
+  expect(await (await send({ dialogs })).json()).toEqual({ results: [{ ...verdict, dialogId: 3 }] })
+  run.mockResolvedValueOnce({ response: { results: results.slice(1) } })
+  expect((await send({ dialogs })).status).toBe(502)
 })
 it('отклоняет чужие номера, отсутствие подтверждения клиента и ошибки модели', async () => {
   const { send, run } = harness()

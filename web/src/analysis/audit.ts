@@ -1,4 +1,10 @@
-import { type Decision, decisionSchema, type Fragment, supported } from '../../../shared/ai'
+import {
+  type Decision,
+  decisionSchema,
+  type Fragment,
+  fragmentSize,
+  supported,
+} from '../../../shared/ai'
 import type { Message } from '../../../shared/message'
 import { keyFor, lookup } from '../cache'
 import type { Dialog } from '../import/tables'
@@ -103,7 +109,7 @@ export async function inspect(
     throw new Error('Проверьте роли участников.')
   const { rows, waits, anchors, pending, lastClient } = summary(dialog, business, settings)
   if (!rows.length) return
-  const recent = rows.slice(-6)
+  const recent = rows.slice(-fragmentSize)
   const signal = recent.some((m) =>
     /дорог|отказ|не (?:буду|беру|подходит|устраивает)|передум|отмен|в другом|нет в наличии|не можем|не сможем|не получится|не осталось|купил.{1,60}друг|не успе|слишком|не удалось|почему|неудоб|жаль|не смог/i.test(
       m.text,
@@ -129,7 +135,7 @@ export async function inspect(
   const names = [...new Set(dialog.participants.flatMap((p) => [p.name, p.id]))]
   const context = recent.some((m) => m.senderRole === 'client')
     ? recent
-    : [rows[lastClient] as Message, ...recent.slice(-5)]
+    : [rows[lastClient] as Message, ...recent.slice(1 - fragmentSize)]
   for (const [i, row] of context.entries()) {
     finding.fragment.push({
       role: row.senderRole === 'business' ? 'business' : 'client',

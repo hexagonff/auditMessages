@@ -1,4 +1,4 @@
-import { type Fragment, model, type Sample } from '../../shared/ai'
+import { type Fragment, fragmentSize, model, type Sample } from '../../shared/ai'
 
 export type AiBinding = { run(model: string, input: Record<string, unknown>): Promise<unknown> }
 
@@ -8,19 +8,41 @@ const mapping = `Каждый элемент fields описывает один 
 parent=true означает поле родительской записи. В pattern одинаковые числа означают одинаковые значения внутри столбца. Строки взяты с начала и конца таблицы.
 Для chat ищи общий номер переписки у клиента и бизнеса, часто это id родительской записи. Не группируй по отправителю, его имени или роли. Подсказка "from id" обычно указывает на sender, а id самого сообщения может повторяться в разных чатах.
 Верни {"text":0,"sender":1,"time":2,"chat":-1,"id":-1}. Подставь разные индексы с нуля для текста сообщения, отправителя (предпочитай роль), даты или unix-времени, номера диалога и номера сообщения. Для отсутствующих chat и id укажи -1. Если обязательное поле не определить, верни {}.`
-const classification = `Оцени последнее обращение клиента по фрагменту чата. Ответ на русском.
-Формат {"intent":"намерение","outcome":"unknown","category":"категория","reason":"обоснование","confidence":0.8,"evidence":[1],"refusal":""}.
+const classification = `Оцени последнее обращение клиента в каждом чате. Ответ на русском. Пиши кратко, intent до 120 символов, reason до 180.
 В refusal для lost скопируй дословную фразу отказа из одной реплики клиента в evidence (3–160 символов). Для остальных исходов оставь пустую строку.
 lost только при явном отказе клиента от покупки, won при подтверждении покупки, иначе unknown. Молчание или отсутствие подтверждения не доказывают отказ. Назови причину только если она видна из сообщений. Близкие причины объединяй в короткую категорию (Цена, Доставка, Наличие, Расписание, Скорость ответа, Оформление), при необходимости предложи новую. Если оснований нет, укажи «Неясно». Уверенность от 0 до 1. В evidence укажи номера подтверждающих сообщений, при отказе обязательно включи реплику клиента. Не цитируй личные сведения.`
 
-export async function infer(ai: AiBinding, data: { fields: Sample } | { messages: Fragment }) {
+const fields =
+  '"intent":"намерение","outcome":"unknown","category":"категория","reason":"обоснование","confidence":0.8,"evidence":[1],"refusal":""'
+const single = `${classification}
+Формат {${fields}}.`
+const multiple = `${classification}
+В dialogs несколько независимых переписок. Верни ровно один результат на каждый dialogId. Скопируй dialogId и номера id сообщений из соответствующего чата. Никогда не переноси факты, цитаты или номера между чатами. В evidence используй только id из messages этого dialogId.
+Формат {"results":[{"dialogId":1,${fields}}]}. Число элементов results должно совпадать с числом чатов.`
+
+export async function infer(
+  ai: AiBinding,
+  data: { fields: Sample } | { messages: Fragment } | { dialogs: Fragment[] },
+) {
+  const payload =
+    'dialogs' in data
+      ? {
+          dialogs: data.dialogs.map((rows, i) => ({
+            dialogId: i + 1,
+            messages: rows.map((row) => ({ ...row, id: i * fragmentSize + row.id })),
+          })),
+        }
+      : data
   const result = (await ai.run(model, {
     messages: [
-      { role: 'system', content: rules + ('fields' in data ? mapping : classification) },
-      { role: 'user', content: JSON.stringify(data) },
+      {
+        role: 'system',
+        content: rules + ('fields' in data ? mapping : 'dialogs' in data ? multiple : single),
+      },
+      { role: 'user', content: JSON.stringify(payload) },
     ],
     temperature: 0,
-    max_completion_tokens: 512,
+    max_completion_tokens: 'dialogs' in data ? 512 * data.dialogs.length : 512,
     chat_template_kwargs: { enable_thinking: false },
     response_format: { type: 'json_object' },
   })) as { choices?: { message?: { content?: unknown } }[]; response?: unknown }
