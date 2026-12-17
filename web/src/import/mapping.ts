@@ -65,6 +65,7 @@ export function guess(headers: string[]): Mapping {
     ),
     time: find(
       'timestamp',
+      'dateunixtime',
       'datetime',
       'date',
       'createdat',

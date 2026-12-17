@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { checkMapping, describe, guess, normalize } from './mapping'
 import { readSource } from './tables'
 import { previewTelegram, previewTelegramList } from './telegram'
 
@@ -119,4 +120,49 @@ it('в полной выгрузке пропускает неподходящи
   expect(data.telegram?.skippedChats).toBe(invalid.length + 1)
   expect(data.telegram?.ownerId).toBeUndefined()
   expect(() => previewTelegramList(invalid, undefined)).toThrow('нет личных диалогов')
+})
+
+it('по запросу открывает для подбора полей только проверенные личные сообщения Telegram', async () => {
+  const personal = {
+    id: 11,
+    type: 'personal_chat',
+    messages: [
+      null,
+      row,
+      row,
+      { ...row, type: 'service', id: 5 },
+      { ...row, id: 2, from: 'Гость', from_id: 'user13', text: ['Сколько', { text: ' стоит?' }] },
+    ],
+  }
+  const archive = {
+    personal_information: { user_id: 12, phone_number: 'секрет' },
+    chats: {
+      list: [
+        personal,
+        personal,
+        { ...personal, id: 12 },
+        { ...personal, type: 'private_group', id: 13 },
+        { ...personal, id: 14, messages: [...personal.messages, { ...row, id: 6, from_id: 'x' }] },
+      ],
+    },
+  }
+  for (const source of [personal, archive]) {
+    const file = new File([JSON.stringify(source)], 'result.json')
+    const initial = await readSource(file)
+    const choices = await readSource(file, true)
+    if (Array.isArray(initial) || !Array.isArray(choices) || !choices[0]) throw new Error()
+    const table = choices[0]
+    expect(choices).toHaveLength(1)
+    expect(table.rows).toHaveLength(initial.dialogs.length * 2)
+    expect(table.headers).not.toContain('phone_number')
+    expect(JSON.stringify(describe(table))).not.toMatch(/Гость|стоит|секрет|Магазин|user13/)
+    const rule = checkMapping(table, guess(table.headers))
+    expect(table.headers[rule.chat]).toBe('↑.id')
+    expect(table.headers[rule.sender]).toBe('from_id')
+    expect(table.headers[rule.time]).toBe('date_unixtime')
+    const messages = normalize(table, rule).dialogs.map((dialog) => dialog.messages)
+    expect(messages).toEqual(initial.dialogs.map((dialog) => dialog.messages))
+    const byName = checkMapping(table, { ...rule, sender: table.headers.indexOf('from') })
+    expect(normalize(table, byName).dialogs[0]?.messages[1]?.senderId).toBe('Гость')
+  }
 })

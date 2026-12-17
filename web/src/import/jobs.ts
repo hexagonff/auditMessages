@@ -14,6 +14,7 @@ export type Choice = {
 }
 export type Jobs = {
   read: { input: File | 'demo'; output: { choices: Choice[]; data?: Dataset } }
+  remap: { input: undefined; output: Choice[] }
   check: { input: { index: number; rule: Mapping }; output: Mapping }
   apply: { input: { index: number; rule: Mapping }; output: Dataset }
   audit: { input: { selection: Selection; settings: Settings }; output: Finding[] }

@@ -8,6 +8,8 @@ import { type Dataset, readSource, type Table } from './tables'
 
 let tables: Table[] = []
 let data: Dataset | undefined
+let telegramFile: File | undefined
+let original: Dataset | undefined
 let demo = false
 
 async function preview(table: Table): Promise<Choice> {
@@ -45,7 +47,18 @@ async function run(job: Job) {
       return { choices: await Promise.all(source.map(preview)) }
     }
     data = source
+    if (job.input !== 'demo') telegramFile = job.input
     return { choices: [], data }
+  }
+  if (job.method === 'remap') {
+    if (!telegramFile || demo) throw new Error('Нет файла для подбора полей.')
+    const source = await readSource(telegramFile, true)
+    if (!Array.isArray(source)) throw new Error('Не удалось прочитать таблицу сообщений.')
+    const choices = await Promise.all(source.map(preview))
+    original = data
+    tables = source
+    telegramFile = undefined
+    return choices
   }
   if (job.method === 'audit') {
     const findings: Finding[] = []
@@ -65,7 +78,18 @@ async function run(job: Job) {
   const table = tables[job.input.index]
   if (!table) throw new Error('Выберите таблицу.')
   if (job.method === 'check') return checkMapping(table, job.input.rule)
-  data = normalize(table, job.input.rule)
+  const { rule } = job.input
+  const { headers } = table
+  // При подтверждении штатных полей сохраняем имена, названия чатов и владельца выгрузки.
+  data =
+    original &&
+    headers[rule.chat] === '↑.id' &&
+    headers[rule.id] === 'id' &&
+    headers[rule.text] === 'text' &&
+    headers[rule.time] === 'date_unixtime' &&
+    headers[rule.sender] === 'from_id'
+      ? original
+      : normalize(table, rule)
   return data
 }
 

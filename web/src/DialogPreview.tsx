@@ -13,7 +13,7 @@ type Props = {
   onReset: () => void
   task: ImportTask
   session: Session
-  edit?: () => void
+  edit?: () => void | Promise<void>
   saved?: boolean
 }
 
@@ -27,6 +27,7 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
   const [settings, setSettings] = useState(defaults)
   const [findings, setFindings] = useState<Finding[]>()
   const [error, setError] = useState('')
+  const [editError, setEditError] = useState('')
   const [busy, setBusy] = useState(false)
   const senders = useMemo(
     () => (isDemo || dialogs.length < 2 ? [] : commonSenders(dialogs, telegram?.ownerId)),
@@ -52,6 +53,19 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
     const next = new Map(selection)
     for (const i of sender.indices) next.set(i, sender.id)
     setSelection(next)
+  }
+  async function editFields() {
+    if (!edit || busy) return
+    setBusy(true)
+    setEditError('')
+    try {
+      await edit()
+      window.scrollTo(0, 0)
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Не удалось открыть поля.')
+    } finally {
+      setBusy(false)
+    }
   }
   async function audit() {
     setBusy(true)
@@ -91,11 +105,16 @@ export function DialogPreview({ data, isDemo, onReset, task, session, edit, save
           Закрыть и очистить
         </button>
         {edit && (
-          <button type="button" className="link" onClick={edit} disabled={busy}>
+          <button type="button" className="link" onClick={editFields} disabled={busy}>
             Изменить поля
           </button>
         )}
       </div>
+      {editError && (
+        <p role="alert" className="mt-3 text-red-800">
+          {editError}
+        </p>
+      )}
       {isDemo && <p className="mt-5 font-bold text-indigo-700">Демо на вымышленных данных</p>}
       <h1 className="title mt-4 wrap-anywhere">
         {multiple ? 'Выберите рабочие диалоги' : dialog.title}

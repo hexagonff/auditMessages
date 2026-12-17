@@ -1,6 +1,6 @@
 import Papa from 'papaparse'
 import { maxFields } from '../../../shared/ai'
-import { previewTelegram, previewTelegramList } from './telegram'
+import { previewTelegram, previewTelegramList, telegramColumns } from './telegram'
 
 export type Table = {
   name: string
@@ -108,7 +108,13 @@ export function jsonTables(input: unknown) {
   return tables.sort((a, b) => b.rows.length - a.rows.length)
 }
 
-export async function readSource(file: File): Promise<Table[] | Dataset> {
+function telegramTables(chats: unknown[]) {
+  const [table] = jsonTables(telegramColumns(chats))
+  if (!table) throw new Error('В сообщениях нет полей для сопоставления.')
+  return [{ ...table, name: 'Telegram · сообщения' }]
+}
+
+export async function readSource(file: File, asTable = false): Promise<Table[] | Dataset> {
   if (file.size > 5 * 1024 * 1024) throw new Error('Выберите файл размером до 5 МБ.')
   if (/\.xlsx$/i.test(file.name)) {
     try {
@@ -142,6 +148,10 @@ export async function readSource(file: File): Promise<Table[] | Dataset> {
     ('personal_information' in source ||
       source.chats.list.some((item) => isObject(item) && item.type === 'personal_chat'))
   ) {
+    if (asTable)
+      return telegramTables(
+        source.chats.list.filter((item) => isObject(item) && item.type === 'personal_chat'),
+      )
     const profile = source.personal_information
     return previewTelegramList(source.chats.list, isObject(profile) ? profile.user_id : undefined)
   }
@@ -155,6 +165,7 @@ export async function readSource(file: File): Promise<Table[] | Dataset> {
           isObject(row) && (row.type === 'service' || ('from_id' in row && 'date_unixtime' in row)),
       ))
   ) {
+    if (asTable) return telegramTables([source])
     const dialog = previewTelegram(source)
     return { dialogs: [dialog], skipped: dialog.skipped }
   }

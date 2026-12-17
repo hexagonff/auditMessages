@@ -39,7 +39,9 @@ export function previewTelegram(input: unknown) {
   return dialog
 }
 
-function readDialog(dialog: z.infer<typeof chat>) {
+type Columns = Record<string, string | number>
+
+function readDialog(dialog: z.infer<typeof chat>, columns?: Columns[]) {
   if (dialog.type && dialog.type !== 'personal_chat') return
   const messages: Message[] = []
   const seen = new Set<string>()
@@ -60,6 +62,13 @@ function readDialog(dialog: z.infer<typeof chat>) {
     seen.add(row.id)
     messages.push(message.data)
     senders.set(row.from_id, row.from?.trim() || senders.get(row.from_id) || row.from_id)
+    if (columns && raw && typeof raw === 'object') {
+      const fields: Columns = { text: row.text }
+      for (const [key, value] of Object.entries(raw)) {
+        if (typeof value === 'string' || typeof value === 'number') fields[key] = value
+      }
+      columns.push(fields)
+    }
   }
 
   if (senders.size > 2) return
@@ -70,6 +79,21 @@ function readDialog(dialog: z.infer<typeof chat>) {
     participants: Array.from(senders, ([id, name]) => ({ id, name })),
     skipped: dialog.messages.length - messages.length,
   }
+}
+
+// При пересмотре полей разбираем те же личные сообщения без профиля и вложенных объектов.
+export function telegramColumns(chats: unknown[]) {
+  const seen = new Set<string>()
+  const records = []
+  for (const raw of chats) {
+    const parsed = chat.safeParse(raw)
+    if (!parsed.success || seen.has(parsed.data.id)) continue
+    const messages: Columns[] = []
+    if (!readDialog(parsed.data, messages)?.messages.length) continue
+    seen.add(parsed.data.id)
+    records.push({ id: parsed.data.id, messages })
+  }
+  return records
 }
 
 // В полной выгрузке номер сообщения уникален только внутри родительского чата.

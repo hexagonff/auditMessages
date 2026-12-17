@@ -83,6 +83,14 @@ export default function App() {
               session={state.session}
               isDemo={state.demo}
               onReset={reset}
+              edit={
+                state.demo
+                  ? undefined
+                  : async () => {
+                      const choices = await state.task.run('remap', undefined)
+                      setState({ ...state, source: { choices } })
+                    }
+              }
             />
           ) : (
             <MappingView
