@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const model = '@cf/zai-org/glm-4.7-flash'
-export const version = { mapping: `${model}:v3`, decision: `${model}:v3` }
+export const version = { mapping: `${model}:v3`, decision: `${model}:v4` }
 export const budget = 5
 export const batchSize = 20
 export const fragmentSize = 50
@@ -61,9 +61,7 @@ export const fragmentSchema = z
   .array(snippet)
   .min(1)
   .max(fragmentSize)
-  .refine(
-    (rows) => rows.every((row, i) => row.id === i + 1) && rows.some((row) => row.role === 'client'),
-  )
+  .refine((rows) => rows.every((row, i) => row.id === i + 1))
 export type Fragment = z.infer<typeof fragmentSchema>
 export const decisionSchema = z.strictObject({
   intent: z.string().trim().min(1).max(120),

@@ -39,17 +39,14 @@ it('считает только рабочие минуты на граница�
   expect(workingMinutes(time(1, 8), time(1, 19), defaults)).toBe(540)
   expect(workingMinutes(time(1, 17, 30), time(3, 9, 30), defaults)).toBe(600)
 })
-it('считает серию клиента один раз, исключает другие дни и проверяет роли', async () => {
+it('замеряет время от первой реплики до ответа в выбранном периоде и проверяет роли', async () => {
   const result = await inspect(dialog, 0, 'B', defaults, true)
   expect(result).toMatchObject({
-    pending: 2,
     waits: [30],
-    requests: 2,
-    priority: 3,
-    anchors: ['1', '3', '4'],
+    ids: ['1', '2', '3', '4', '5'],
   })
   expect(await inspect(dialog, 0, 'B', { ...defaults, from: '2026-02-03' }, true)).toMatchObject({
-    requests: 1,
+    ids: ['3', '4', '5'],
     waits: [],
   })
   expect(await inspect(dialog, 0, 'B', { ...defaults, to: '2026-02-01' }, true)).toBeUndefined()
@@ -57,7 +54,31 @@ it('считает серию клиента один раз, исключает
   await expect(inspect(dialog, 0, null, defaults)).rejects.toThrow('роли')
 })
 
-function conversation(length: number) {
+it('готовит к проверке и обычный диалог с быстрым ответом, и чаты с одной стороной', async () => {
+  const chat = previewTelegram({
+    id: 21,
+    messages: ['Когда доставка?', 'Завтра', 'Спасибо!'].map((text, i) => ({
+      id: i + 1,
+      from_id: i === 1 ? 'B' : 'A',
+      type: 'message',
+      date_unixtime: time(2, 10, i) / 1000,
+      text,
+    })),
+  })
+  expect(await inspect(chat, 0, 'B', defaults, true)).toMatchObject({
+    waits: [1],
+    fragment: [{ role: 'client' }, { role: 'business' }, { role: 'client' }],
+  })
+  const single = conversation(1, 'Спасибо!')
+  for (const business of ['A', null]) {
+    expect(await inspect(single, 1, business, defaults, true)).toMatchObject({
+      waits: [],
+      fragment: [{ id: 1, text: 'Спасибо!', role: business ? 'business' : 'client' }],
+    })
+  }
+})
+
+function conversation(length: number, first = 'Не беру, слишком дорого. @client') {
   return previewTelegram({
     id: 70,
     messages: Array.from({ length }, (_, i) => ({
@@ -65,7 +86,7 @@ function conversation(length: number) {
       from_id: i % 2 ? 'B' : 'A',
       type: 'message',
       date_unixtime: time(i < 50 ? 2 : 3, 10, i) / 1000,
-      text: i === 0 ? 'Не беру, слишком дорого. @client' : `Реплика ${i + 1}`,
+      text: i === 0 ? first : `Реплика ${i + 1}`,
     })),
   })
 }
@@ -74,7 +95,8 @@ it('включает все 50 сообщений по порядку и вид�
   const full = conversation(50)
   const item = await inspect(full, 0, 'B', defaults)
   if (!item) throw new Error()
-  expect(item).toMatchObject({ tooLong: false, priority: 3, requests: 25 })
+  expect(item.tooLong).toBe(false)
+  expect(item.waits).toEqual(Array(25).fill(1))
   expect(item.ids).toEqual(full.messages.map((m) => m.id))
   expect(item.fragment).toHaveLength(50)
   expect(item.fragment[0]).toEqual({
@@ -86,7 +108,7 @@ it('включает все 50 сообщений по порядку и вид�
   expect(isRisk({ ...item, decision: { ...decision, evidence: [1, 50] } })).toBe(true)
 })
 
-it('не готовит даже часть чата из 51 сообщения, сохраняет метрики и не берёт оценку из кеша', async () => {
+it('исключает чат из 51 сообщения из расчётов, кеша и проверки даже при сужении периода', async () => {
   const item = await inspect(conversation(50), 0, 'B', defaults)
   if (!item) throw new Error()
   await remember(item.key, { ...decision, evidence: [1] })
@@ -95,19 +117,16 @@ it('не готовит даже часть чата из 51 сообщения,
   if (!skipped) throw new Error()
   expect(skipped).toMatchObject({
     tooLong: true,
-    priority: 0,
-    requests: 26,
-    pending: 1,
+    waits: [],
     fragment: [],
     ids: [],
     key: '',
   })
-  expect(skipped.waits).toEqual(Array(25).fill(1))
-  expect(skipped.anchors.at(-1)).toBe('150')
   expect(isRisk(skipped)).toBe(false)
   const filtered = await inspect(long, 0, 'B', { ...defaults, to: '2026-02-02' })
-  expect(filtered).toMatchObject({ tooLong: true, requests: 25, pending: 0, fragment: [], key: '' })
+  expect(filtered).toEqual(skipped)
   expect(filtered?.decision).toBeUndefined()
+  expect(await inspect(long, 0, 'B', { ...defaults, to: '2026-02-01' })).toBeUndefined()
 })
 it('не записывает молчание, покупку и неопределённые исходы в потери', async () => {
   const item = await inspect(dialog, 0, 'B', defaults, true)

@@ -76,6 +76,25 @@ it('принимает 50 сообщений и отклоняет 51 до вы�
   expect(await (await send({ messages: full })).json()).toEqual({ ...verdict, evidence: [50] })
   expect(JSON.parse(run.mock.calls[0]?.[1].messages[1].content)).toEqual({ messages: full })
 })
+it('передаёт чаты только с репликами бизнеса, но требует подтверждение клиента для отказа', async () => {
+  const { send, run } = harness()
+  const onlyBusiness = [{ id: 1, role: 'business', text: 'Заказ готов.' }]
+  const unknown = { ...verdict, outcome: 'unknown', refusal: '', reason: 'Исход неизвестен' }
+  run.mockResolvedValueOnce({ response: unknown })
+  expect(await (await send({ messages: onlyBusiness })).json()).toEqual(unknown)
+  expect((await send({ messages: onlyBusiness })).status).toBe(502)
+  const results = [
+    { ...unknown, dialogId: 1 },
+    { ...verdict, dialogId: 2, evidence: [fragmentSize + 1] },
+  ]
+  run.mockResolvedValueOnce({ response: { results } })
+  expect(await (await send({ dialogs: [onlyBusiness, messages] })).json()).toEqual({
+    results: [
+      { ...unknown, dialogId: 1 },
+      { ...verdict, dialogId: 2 },
+    ],
+  })
+})
 it('проверяет пакет до списания квоты и отправляет 20 чатов по 50 реплик одним вызовом', async () => {
   const { send, run } = harness()
   const dialogs = Array.from({ length: 20 }, (_, i) =>
@@ -90,7 +109,7 @@ it('проверяет пакет до списания квоты и отпра
     { dialogs: [...dialogs, messages] },
     { dialogs, consent: false },
     { dialogs, messages },
-    { dialogs: [messages, [{ ...messages[0], role: 'business' }]] },
+    { dialogs: [messages, [{ ...messages[0], role: 'other' }]] },
     { dialogs: [messages, [{ ...messages[0], id: 2 }]] },
   ])
     expect((await send(data)).status).toBe(400)

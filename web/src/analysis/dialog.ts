@@ -1,4 +1,3 @@
-import type { Message } from '../../../shared/message'
 import type { Dialog } from '../import/tables'
 
 type Sender = { id: string; name: string; indices: number[] }
@@ -19,19 +18,4 @@ export function commonSenders(dialogs: Dialog[], ownerId?: string) {
       (a, b) =>
         Number(b.id === ownerId) - Number(a.id === ownerId) || b.indices.length - a.indices.length,
     )
-}
-
-// Для личного чата с подтверждёнными ролями. Учитываем только конец выгрузки.
-export function summarizeDialog(messages: Message[], businessId: string | null) {
-  let clientMessages = 0
-  let pending = 0
-  for (const message of messages) {
-    if (message.senderId === businessId) {
-      pending = 0
-    } else {
-      clientMessages++
-      pending++
-    }
-  }
-  return { clientMessages, businessMessages: messages.length - clientMessages, pending }
 }

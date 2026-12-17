@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown } from 'lucide-react'
+import { ArrowLeft, ChevronDown, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { batchSize, fragmentSize, messageLength } from '../../shared/ai'
 import { batches, type Session } from './aiClient'
@@ -24,7 +24,8 @@ function outcome(f: Finding) {
 
 export function Report({ initial, dialogs, selection, session, skipped, back, onReset }: Props) {
   const { demo } = session
-  const [results, setResults] = useState(initial)
+  const [results, setResults] = useState(() => initial.filter((item) => !item.tooLong))
+  const tooLong = initial.filter((item) => item.tooLong)
   const [ticket, setTicket] = useState('')
   const [filter, setFilter] = useState<number[]>()
   const [limit, setLimit] = useState(session.remaining * batchSize)
@@ -43,13 +44,11 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
     [session],
   )
 
-  const { candidates, queue, tooLong, plan } = useMemo(() => {
-    const tooLong = results.filter((item) => item.tooLong)
-    const candidates = results.filter((item) => !item.tooLong && item.priority > 0)
-    const queue = candidates.filter((item) => !item.decision)
-    return { candidates, queue, tooLong, plan: batches(queue, session.remaining) }
+  const { queue, plan } = useMemo(() => {
+    const queue = results.filter((item) => !item.decision)
+    return { queue, plan: batches(queue, session.remaining) }
   }, [results, session.remaining])
-  const checked = candidates.length - queue.length
+  const checked = results.length - queue.length
   const requests: Finding[][] = []
   let available = 0
   for (const batch of plan) {
@@ -119,22 +118,12 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
     }
   }
   const metrics = [
+    { label: 'Диалоги', value: results.length, rows: results },
     {
-      label: 'Обращения',
-      value: results.reduce((n, f) => n + f.requests, 0),
-      rows: results.filter((f) => f.requests),
-    },
-    {
-      label: 'Без ответа',
-      value: results.filter((f) => f.pending).length,
-      rows: results.filter((f) => f.pending),
-    },
-    {
-      label: 'Средний ответ',
+      label: 'Среднее время ответа',
       value: mean === null ? '—' : `${mean} мин`,
       rows: results.filter((f) => f.waits.length),
     },
-    { label: 'Возможные отказы', value: risk.length, rows: risk },
   ]
   return (
     <section>
@@ -146,116 +135,134 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
           Закрыть и очистить
         </button>
       </div>
-      <h1 className="title mt-5">Разбор переписок</h1>
-      <p className="note my-3">
-        Диалогов за период — {results.length} из {selection.size}. Последовательные сообщения
-        клиента до ответа считаем одним обращением.
-      </p>
+      <h1 className="title mt-5 mb-4">Разбор переписок</h1>
+      {initial.length > 0 && initial.length < selection.size && (
+        <p className="note mb-3">
+          Диалогов за пределами выбранного периода — {selection.size - initial.length}.
+        </p>
+      )}
       {skipped > 0 && (
         <p className="mb-3 text-amber-900">
           Пропущено записей — {skipped}. Среди них могут быть ответы.
         </p>
       )}
-      {!results.length ? (
+      {tooLong.length > 0 && (
+        <div
+          role="status"
+          className="mb-4 flex items-start gap-3 rounded-xl bg-amber-50 p-4 text-amber-950"
+        >
+          <TriangleAlert className="mt-0.5 shrink-0" size={20} aria-hidden />
+          <div className="min-w-0">
+            <p className="font-bold">
+              {tooLong.length === 1
+                ? 'Слишком длинный диалог'
+                : `Слишком длинные диалоги · ${tooLong.length}`}
+            </p>
+            <p className="mt-1 text-sm">
+              Если в чате больше {fragmentSize} сообщений за весь период выгрузки, мы исключаем его
+              из расчётов и проверки с ИИ.
+            </p>
+            <details className="mt-2 text-sm">
+              <summary className="font-bold">Что пропустили</summary>
+              <ul className="mt-2 max-h-56 space-y-1 overflow-auto wrap-anywhere">
+                {tooLong.map(({ index }) => (
+                  <li key={index}>
+                    {dialogs[index]?.title} · {dialogs[index]?.messages.length} сообщ.
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        </div>
+      )}
+      {!initial.length ? (
         <p className="panel">В выбранном периоде нет сообщений. Измените даты в настройках.</p>
       ) : (
+        <div className="grid grid-cols-2 items-start gap-3 rounded-2xl bg-ink px-4 py-6 text-white sm:px-7">
+          {metrics.map(({ label, value, rows }) => (
+            <button
+              type="button"
+              key={label}
+              disabled={!rows.length}
+              onClick={() => show(rows === results ? undefined : rows)}
+              className="group text-left"
+            >
+              <strong className="block text-2xl font-extrabold tabular-nums sm:text-3xl">
+                {value}
+              </strong>
+              <span className="text-sm text-slate-200 group-enabled:group-hover:underline">
+                {label}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {results.length > 0 && (
         <>
-          <div className="grid grid-cols-2 gap-3 rounded-2xl bg-ink px-4 py-6 text-white sm:px-7 md:grid-cols-4">
-            {metrics.map(({ label, value, rows }) => (
-              <button
-                type="button"
-                key={label}
-                disabled={!rows.length}
-                onClick={() => show(rows)}
-                className="group text-left"
-              >
-                <strong className="block text-2xl font-extrabold tabular-nums sm:text-3xl">
-                  {value}
-                </strong>
-                <span className="text-sm text-slate-200 group-enabled:group-hover:underline">
-                  {label}
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="mt-6 grid items-start gap-5 lg:grid-cols-[1.05fr_1fr]">
-            <section className="panel">
-              <h2 className="text-xl font-extrabold">Причины отказов</h2>
-              {groups.length === 0 && (
-                <p className="my-4 text-muted">Пока нет отказов с достаточным подтверждением.</p>
-              )}
-              {groups.map((group) => {
-                const name = group[0]?.decision?.category
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    className="my-4 block w-full text-left"
-                    onClick={() => show(group)}
-                  >
-                    <span className="mb-2 flex justify-between gap-3 font-bold wrap-anywhere">
-                      <span>{name}</span>
-                      {group.length}
-                    </span>
-                    <span className="block h-2 rounded-full bg-slate-100">
-                      <span
-                        className="block h-full rounded-full bg-accent"
-                        style={{ width: `${(100 * group.length) / risk.length}%` }}
-                      />
-                    </span>
-                  </button>
-                )
-              })}
-              <p className="note">
-                Учитываем не более одного явного отказа на диалог с уверенностью от 80%. Молчание и
-                неизвестный исход исключаем.
-              </p>
-              <label className="field mt-5 border-t border-dashed border-slate-300 pt-5">
-                Средний чек, ₽
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="Необязательно"
-                  value={ticket}
-                  onChange={(e) => setTicket(e.target.value)}
-                />
-              </label>
-              {Number(ticket) > 0 && Number.isFinite(Number(ticket) * risk.length) && (
-                <p className="mt-3 font-bold">
-                  Верхняя оценка выручки под риском —{' '}
-                  {(Number(ticket) * risk.length).toLocaleString('ru-RU', {
-                    maximumFractionDigits: 2,
-                  })}{' '}
-                  ₽
+          <div
+            className={checked ? 'mt-6 grid items-start gap-5 lg:grid-cols-[1.05fr_1fr]' : 'mt-6'}
+          >
+            {checked > 0 && (
+              <section className="panel">
+                <h2 className="text-xl font-extrabold">Причины отказов</h2>
+                {groups.length === 0 && (
+                  <p className="my-4 text-muted">Пока нет отказов с достаточным подтверждением.</p>
+                )}
+                {groups.map((group) => {
+                  const name = group[0]?.decision?.category
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      className="my-4 block w-full text-left"
+                      onClick={() => show(group)}
+                    >
+                      <span className="mb-2 flex justify-between gap-3 font-bold wrap-anywhere">
+                        <span>{name}</span>
+                        {group.length}
+                      </span>
+                      <span className="block h-2 rounded-full bg-slate-100">
+                        <span
+                          className="block h-full rounded-full bg-accent"
+                          style={{ width: `${(100 * group.length) / risk.length}%` }}
+                        />
+                      </span>
+                    </button>
+                  )
+                })}
+                <p className="note">
+                  Учитываем не более одного явного отказа на диалог с уверенностью от 80%. Молчание
+                  и неизвестный исход исключаем.
                 </p>
-              )}
-            </section>
+                <label className="field mt-5 border-t border-dashed border-slate-300 pt-5">
+                  Средний чек, ₽
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="Необязательно"
+                    value={ticket}
+                    onChange={(e) => setTicket(e.target.value)}
+                  />
+                </label>
+                {Number(ticket) > 0 && Number.isFinite(Number(ticket) * risk.length) && (
+                  <p className="mt-3 font-bold">
+                    Верхняя оценка выручки под риском —{' '}
+                    {(Number(ticket) * risk.length).toLocaleString('ru-RU', {
+                      maximumFractionDigits: 2,
+                    })}{' '}
+                    ₽
+                  </p>
+                )}
+              </section>
+            )}
             <section className="panel">
               <h2 className="text-xl font-extrabold">Проверка с ИИ</h2>
-              <p role="status" className="mt-2 font-semibold">
-                {!candidates.length
-                  ? 'Нет диалогов для проверки.'
-                  : `${queue.length ? 'Частичный анализ' : 'Проверено'} · ${checked} из ${candidates.length} отобранных диалогов`}
-              </p>
-              <p className="note mt-2">
-                Отбираем по признакам отказа, сообщениям без ответа и ожиданию от часа в рабочее
-                время. Другие причины можно пропустить.
-              </p>
-              {tooLong.length > 0 && (
-                <div className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
-                  <p>
-                    Чаты длиннее {fragmentSize} сообщений учитываем только в локальных расчётах.
-                    Лимит действует на всю переписку в файле.
-                  </p>
-                  <button
-                    type="button"
-                    className="mt-2 font-bold underline underline-offset-2"
-                    onClick={() => show(tooLong)}
-                  >
-                    Показать длинные диалоги · {tooLong.length}
-                  </button>
-                </div>
+              {checked > 0 && (
+                <p role="status" className="mt-2 font-semibold">
+                  {queue.length > 0 && 'Частичный анализ · '}
+                  Проверено диалогов — {checked} из {results.length}
+                </p>
               )}
               {results.some((r) => r.cached) && (
                 <p className="mt-2 text-sm text-emerald-800">
@@ -282,10 +289,17 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
                         ))}
                       </select>
                     </label>
-                    <p className="mt-3 font-bold">
-                      {demo ? 'Запросов для такого объёма' : 'Запросов к ИИ'} — {requests.length} из{' '}
-                      {session.remaining}
-                    </p>
+                    {!demo && (
+                      <p className="mt-3 font-bold">
+                        Запросов к ИИ — {requests.length} из {session.remaining}
+                      </p>
+                    )}
+                    {available < queue.length && (
+                      <p className="mt-2 text-sm text-amber-900">
+                        В оставшийся лимит запросов помещается {available} из {queue.length}{' '}
+                        диалогов.
+                      </p>
+                    )}
                     {demo ? (
                       <p className="note mt-3">
                         В демо покажем примеры оценок выбранных чатов. Данные останутся в браузере,
@@ -435,7 +449,7 @@ function Evidence({
   const [more, setMore] = useState(false)
   const { decision } = row
   const highlight = new Set(decision?.evidence.map((id) => row.ids[id - 1]))
-  const ids = new Set([...row.anchors, ...row.ids])
+  const ids = new Set(row.ids)
   const messages = open ? dialog.messages.filter((m) => ids.has(m.id)) : []
   const showAll = more || messages.slice(0, -12).some((m) => highlight.has(m.id))
   return (
@@ -446,22 +460,10 @@ function Evidence({
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <span className="min-w-0 wrap-anywhere">
-          <b>{dialog.title}</b>
-          <span className="note block">
-            {row.tooLong && `Сообщений — ${dialog.messages.length} · `}
-            Обращений — {row.requests} · {row.pending ? 'Без ответа' : 'Без пропусков в конце'}
-            {row.waits.some((n) => n >= 60) ? ' · Долгий ответ' : ''}
-          </span>
-          {row.tooLong && (
-            <span className="mt-1 block text-sm font-bold text-amber-900">
-              Не удалось разобрать — слишком длинный диалог.
-            </span>
-          )}
-        </span>
-        {!row.tooLong && (
+        <b className="min-w-0 wrap-anywhere">{dialog.title}</b>
+        {decision && (
           <span className="ml-auto max-w-[44%] text-right text-sm font-bold wrap-anywhere">
-            {isRisk(row) ? decision?.category : outcome(row)}
+            {isRisk(row) ? decision.category : outcome(row)}
           </span>
         )}
         <ChevronDown size={18} className={open ? 'shrink-0 rotate-180' : 'shrink-0'} />
@@ -479,7 +481,7 @@ function Evidence({
             </div>
           )}
           <p className="note">
-            Опорные сообщения за период.{' '}
+            Сообщения за период.{' '}
             {row.waits.length > 0 && `Время ответа в рабочих минутах — ${row.waits.join(', ')}.`}
           </p>
           {!showAll && messages.length > 12 && (

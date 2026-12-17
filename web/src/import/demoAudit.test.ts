@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { expect, it } from 'vitest'
 import { decisionSchema, fragmentSchema, supported } from '../../../shared/ai'
+import { batches } from '../aiClient'
 import { categories, defaults, inspect, isRisk } from '../analysis/audit'
 import { commonSenders } from '../analysis/dialog'
 import { remember } from '../cache'
@@ -38,16 +39,18 @@ it('загружает 20 чатов через общий импорт Telegram
     }),
   )
   expect(findings.filter(isRisk)).toHaveLength(0)
-  expect(findings.filter((f) => f.pending)).toHaveLength(5)
-  expect(findings.some((f) => f.waits.some((wait) => wait >= 60))).toBe(true)
-  const selected = findings.filter((row) => row.priority).reverse()
+  const selected = findings.filter((row) => !row.tooLong).reverse()
+  expect(selected).toHaveLength(20)
+  expect(batches(selected)).toHaveLength(1)
   const decisions = demoResults(selected, dialogs)
+  expect(decisions.size).toBe(20)
   const checked = selected.map((row, i) => {
     const decision = decisionSchema.parse(decisions.get(i))
     expect(supported(decision, fragmentSchema.parse(row.fragment))).toBe(true)
     return { ...row, decision }
   })
   expect(checked.filter(isRisk)).toHaveLength(8)
+  expect(checked.filter((item) => item.decision.outcome === 'won')).toHaveLength(6)
   expect(categories(checked).map((group) => group.length)).toEqual([2, 2, 2, 1, 1])
 })
 

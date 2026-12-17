@@ -2,7 +2,7 @@ import { ArrowLeft, Check, ChevronLeft, ChevronRight, UsersRound } from 'lucide-
 import { useMemo, useState } from 'react'
 import type { Session } from './aiClient'
 import { defaults, type Finding, type Selection } from './analysis/audit'
-import { commonSenders, summarizeDialog } from './analysis/dialog'
+import { commonSenders } from './analysis/dialog'
 import type { ImportTask } from './import/jobs'
 import type { Dataset, Dialog } from './import/tables'
 import { Report } from './Report'
@@ -375,38 +375,22 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
 }
 
 function Recent({ dialog, business }: { dialog: Dialog; business: string | null | undefined }) {
-  const stats = business === undefined ? null : summarizeDialog(dialog.messages, business)
   const recent = dialog.messages.slice(-5)
   return (
     <>
-      {stats && (
-        <div role="status" className="mb-5 rounded-xl bg-indigo-50 p-4">
-          <p className="font-bold">
-            {stats.pending
-              ? 'В конце чата есть сообщения клиента без ответа'
-              : 'Последнее сообщение от бизнеса'}
-          </p>
-          <p className="mt-1 text-sm">
-            От клиента — {stats.clientMessages}. От бизнеса — {stats.businessMessages}. В конце без
-            ответа — {stats.pending}.
-          </p>
-        </div>
-      )}
       <h2 className="font-bold">Последние сообщения</h2>
       <ol className="mt-3 divide-y divide-slate-200 rounded-xl bg-white px-5">
-        {recent.map((message, index) => (
+        {recent.map((message) => (
           <li key={message.id} className="py-4 wrap-anywhere">
             <div className="mb-1 flex flex-wrap justify-between gap-2 text-sm text-muted">
               <span className="font-bold">
                 {dialog.participants.find((p) => p.id === message.senderId)?.name}
-                {stats && (message.senderId === business ? ' · Бизнес' : ' · Клиент')}
+                {business !== undefined &&
+                  (message.senderId === business ? ' · Бизнес' : ' · Клиент')}
               </span>
               <span>{new Date(message.timestamp).toLocaleString('ru')}</span>
             </div>
             <p className="max-h-40 overflow-auto whitespace-pre-wrap">{message.text}</p>
-            {stats && index >= recent.length - stats.pending && (
-              <span className="text-sm font-bold text-orange-800">Без ответа</span>
-            )}
           </li>
         ))}
       </ol>

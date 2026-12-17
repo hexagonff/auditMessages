@@ -15,11 +15,7 @@ export const defaults: Settings = { from: '', to: '', open: '09:00', close: '18:
 export type Selection = Map<number, string | null>
 export type Finding = {
   index: number
-  pending: number
-  requests: number
   waits: number[]
-  anchors: string[]
-  priority: number
   tooLong: boolean
   fragment: Fragment
   ids: string[]
@@ -67,31 +63,18 @@ export function redact(text: string, names: string[]) {
     .slice(0, messageLength)
 }
 
-function summary(dialog: Dialog, business: string | null, settings: Settings) {
-  const start = settings.from ? Date.parse(`${settings.from}T00:00`) : 0
-  const stop = settings.to ? Date.parse(`${settings.to}T23:59:59.999`) : Infinity
-  const rows: Message[] = []
+function responseTimes(rows: Message[], settings: Settings) {
   const waits: number[] = []
-  const anchors: string[] = []
   let first: Message | undefined
-  let pending = 0
-  for (const row of dialog.messages) {
-    if (row.timestamp < start || row.timestamp > stop) continue
-    const senderRole = row.senderId === business ? 'business' : 'client'
-    if (senderRole === 'client') {
+  for (const row of rows) {
+    if (row.senderRole === 'client') {
       first ??= row
-      pending++
     } else if (first) {
-      const wait = workingMinutes(first.timestamp, row.timestamp, settings)
-      waits.push(wait)
-      anchors.push(first.id, row.id)
+      waits.push(workingMinutes(first.timestamp, row.timestamp, settings))
       first = undefined
-      pending = 0
     }
-    rows.push({ ...row, senderRole })
   }
-  if (first) anchors.push(first.id)
-  return { rows, waits, anchors, pending }
+  return waits
 }
 
 export async function inspect(
@@ -107,32 +90,27 @@ export async function inspect(
     (business === null && dialog.participants.length !== 1)
   )
     throw new Error('Проверьте роли участников.')
-  const { rows, waits, anchors, pending } = summary(dialog, business, settings)
+  const start = settings.from ? Date.parse(`${settings.from}T00:00`) : -Infinity
+  const stop = settings.to ? Date.parse(`${settings.to}T23:59:59.999`) : Infinity
+  const inPeriod = (row: Message) => row.timestamp >= start && row.timestamp <= stop
+  // Лимит относится ко всему чату в файле, даже если период короче.
+  if (dialog.messages.length > fragmentSize) {
+    if (!dialog.messages.some(inPeriod)) return
+    return { index, tooLong: true, waits: [], fragment: [], ids: [], key: '' }
+  }
+  const rows: Message[] = dialog.messages.filter(inPeriod).map((row) => ({
+    ...row,
+    senderRole: row.senderId === business ? 'business' : 'client',
+  }))
   if (!rows.length) return
   const finding: Finding = {
     index,
-    waits,
-    anchors,
-    pending,
-    requests: waits.length + Number(pending > 0),
-    priority: 0,
-    tooLong: dialog.messages.length > fragmentSize,
+    waits: responseTimes(rows, settings),
+    tooLong: false,
     fragment: [],
     ids: [],
     key: '',
   }
-  // Даты ограничивают расчёты, но не разрешают отправить часть слишком длинного чата.
-  if (finding.tooLong || !finding.requests) return finding
-  const signal = rows.some((m) =>
-    /дорог|отказ|не (?:буду|беру|подходит|устраивает)|передум|отмен|в другом|нет в наличии|не можем|не сможем|не получится|не осталось|купил.{1,60}друг|не успе|слишком|не удалось|почему|неудоб|жаль|не смог/i.test(
-      m.text,
-    ),
-  )
-  const neutral = /^(?:спасибо|благодарю|хорошо|ок|оплатил[аи]?|принято)[.!,\s]*$/i.test(
-    rows.at(-1)?.text ?? '',
-  )
-  finding.priority = signal ? 3 : pending && !neutral ? 2 : waits.some((n) => n >= 60) ? 1 : 0
-  if (!finding.priority) return finding
   const names = [...new Set(dialog.participants.flatMap((p) => [p.name, p.id]))]
   for (const [i, row] of rows.entries()) {
     finding.fragment.push({

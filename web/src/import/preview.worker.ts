@@ -70,7 +70,7 @@ async function run(job: Job) {
       if (!result) continue
       findings.push(result)
     }
-    return findings.sort((a, b) => b.priority - a.priority)
+    return findings
   }
   const table = tables[job.input.index]
   if (!table) throw new Error('Выберите таблицу.')
