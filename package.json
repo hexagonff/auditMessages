@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "^22.12.0 || >=24" },
+  "engines": {
+    "node": "^22.12.0 || >=24"
+  },
   "scripts": {
     "dev": "vite web",
     "typecheck": "tsc --noEmit",
@@ -14,10 +16,14 @@
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.2",
+    "dexie": "^4.4.7",
+    "fflate": "^0.8.4",
     "hono": "^4.10.0",
     "lucide-react": "^1.93.0",
+    "papaparse": "^5.7.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "saxes": "^6.0.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {
@@ -25,9 +31,11 @@
     "@hono/vite-dev-server": "^0.26.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.0.0",
+    "@types/papaparse": "^5.5.3",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
