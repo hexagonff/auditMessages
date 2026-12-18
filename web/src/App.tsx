@@ -112,11 +112,11 @@ export default function App() {
           <div className="grid items-center gap-14 lg:grid-cols-[1.25fr_1fr]">
             <section>
               <h1 className="text-[clamp(2.6rem,5.1vw,4.6rem)] leading-[1.06] font-extrabold tracking-[-0.05em] text-balance">
-                Как быстро вы отвечаете клиентам?
+                Где вы теряете клиентов?
               </h1>
               <p className="mt-6 max-w-md text-lg leading-relaxed text-muted">
-                Загрузите переписки из Telegram, Instagram или CRM. Посмотрите, сколько клиенты
-                ждали ответа, и разберите причины отказов с ИИ.
+                Загрузите переписки из Telegram, Instagram или CRM. Узнайте, почему клиенты уходят к
+                другим и какие причины отказов повторяются чаще всего.
               </p>
               <input
                 ref={file}
@@ -181,8 +181,11 @@ export default function App() {
                   <p className="font-semibold">{message.text}</p>
                 </div>
               ))}
-              <div className="mt-6 border-t border-dashed border-slate-300 pt-5">
-                <span className="stamp">Ответ за 4 мин</span>
+              <div className="mt-6 border-t border-dashed border-slate-300 pt-7">
+                <span className="stamp text-center">Нет вечерней доставки</span>
+                <p className="mt-6 text-sm font-semibold text-balance">
+                  15 клиентов отказались по этой причине.
+                </p>
               </div>
             </aside>
           </div>
