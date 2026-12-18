@@ -65,6 +65,24 @@ it('проверяет согласие, размер и схему до спи�
   expect(await (await send()).json()).toEqual(verdict)
   expect(run.mock.calls[0]?.[1].messages[1].content).toBe(JSON.stringify({ messages }))
 })
+it('задаёт одинаковые границы категорий для одного чата и пакета только при анализе', async () => {
+  const { send, run } = harness()
+  await send()
+  run.mockResolvedValueOnce({ response: { results: [{ ...verdict, dialogId: 1 }] } })
+  await send({ dialogs: [messages, messages] })
+  run.mockResolvedValueOnce({ response: mapping })
+  await send({}, 'normalize')
+  const [single, batch, columns] = run.mock.calls.map(([, body]) => body.messages[0])
+  for (const prompt of [single, batch]) {
+    expect(prompt.role).toBe('system')
+    expect(prompt.content).toContain('«Нет вечерней доставки»')
+    expect(prompt.content).toContain('«Дорогая доставка»')
+    expect(prompt.content).toContain('«Неудобные часы работы магазина»')
+    expect(prompt.content).not.toContain(messages[0]?.text)
+  }
+  expect(batch.content).toContain('Никогда не переноси факты')
+  expect(columns.content).not.toContain('category')
+})
 it('принимает 50 сообщений и отклоняет 51 до вызова модели для одного чата и пакета', async () => {
   const { send, run } = harness()
   const full = Array.from({ length: 50 }, (_, i) => ({ ...messages[0], id: i + 1 }))
