@@ -237,15 +237,16 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
           }}
         >
           <h1 className="text-[1.625rem] leading-tight font-extrabold tracking-tight text-balance sm:text-4xl">
-            Подтвердите аккаунт бизнеса
+            Кто отвечает клиентам от лица бизнеса?
           </h1>
           {account}
           <p className="text-sm leading-relaxed sm:text-base">
-            Выберем{' '}
+            Этот аккаунт встречается{' '}
             <strong>
-              {sender.indices.length} из {dialogs.length} чатов
+              в {sender.indices.length} из {dialogs.length} чатов.
             </strong>{' '}
-            с этим аккаунтом. Личные можно исключить вручную.
+            Его сообщения будем считать ответами бизнеса, а сообщения собеседников — сообщениями
+            клиентов.
           </p>
           <div className="grid gap-3 max-[360px]:text-sm sm:grid-cols-[1.15fr_1fr]">
             <button type="submit" className="action confirm-account" disabled={busy}>
