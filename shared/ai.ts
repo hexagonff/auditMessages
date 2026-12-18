@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const model = '@cf/zai-org/glm-4.7-flash'
-export const version = { mapping: `${model}:v3`, decision: `${model}:v4` }
+export const mappingVersion = `${model}:v3`
 export const budget = 5
 export const batchSize = 20
 export const fragmentSize = 50
@@ -108,7 +108,7 @@ const modelItem = batchItem.extend({
 })
 const envelope = z.strictObject({ results: z.array(z.unknown()).min(1).max(batchSize) })
 
-// У модели номера реплик уникальны во всём пакете. В браузере и кеше они локальны для чата.
+// У модели номера реплик уникальны во всём пакете. В браузере они локальны для чата.
 export function verifiedResults(raw: unknown, dialogs: Fragment[], source: 'model' | 'api') {
   const parsed = envelope.safeParse(raw)
   if (!parsed.success) return []

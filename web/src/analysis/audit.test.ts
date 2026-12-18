@@ -1,7 +1,5 @@
-import 'fake-indexeddb/auto'
 import { expect, it } from 'vitest'
 import type { Decision } from '../../../shared/ai'
-import { remember } from '../cache'
 import { previewTelegram } from '../import/telegram'
 import { categories, defaults, inspect, isRisk, redact } from './audit'
 
@@ -34,7 +32,7 @@ const decision: Decision = {
   confidence: 0.91,
 }
 
-it('учитывает весь день от полуночи до последней секунды включительно', async () => {
+it('учитывает весь день от полуночи до последней секунды включительно', () => {
   const day = previewTelegram({
     id: 8,
     messages: [time(1, 23, 59), time(2, 0), time(2, 23, 59) + 59000, time(3, 0)].map((t, i) => ({
@@ -45,27 +43,27 @@ it('учитывает весь день от полуночи до послед
       text: 'Тест',
     })),
   })
-  expect(await inspect(day, 0, 'B', { from: '2026-02-02', to: '2026-02-02' })).toMatchObject({
+  expect(inspect(day, 0, 'B', { from: '2026-02-02', to: '2026-02-02' })).toMatchObject({
     ids: ['2', '3'],
     waits: [1440],
   })
 })
-it('считает время от первой реплики до ответа вместе с ночью и проверяет роли', async () => {
-  const result = await inspect(dialog, 0, 'B', defaults)
+it('считает время от первой реплики до ответа вместе с ночью и проверяет роли', () => {
+  const result = inspect(dialog, 0, 'B', defaults)
   expect(result).toMatchObject({
     waits: [930],
     ids: ['1', '2', '3', '4', '5'],
   })
-  expect(await inspect(dialog, 0, 'B', { ...defaults, from: '2026-02-03' })).toMatchObject({
+  expect(inspect(dialog, 0, 'B', { ...defaults, from: '2026-02-03' })).toMatchObject({
     ids: ['3', '4', '5'],
     waits: [],
   })
-  expect(await inspect(dialog, 0, 'B', { ...defaults, to: '2026-02-01' })).toBeUndefined()
-  await expect(inspect(dialog, 0, 'C', defaults)).rejects.toThrow('роли')
-  await expect(inspect(dialog, 0, null, defaults)).rejects.toThrow('роли')
+  expect(inspect(dialog, 0, 'B', { ...defaults, to: '2026-02-01' })).toBeUndefined()
+  expect(() => inspect(dialog, 0, 'C', defaults)).toThrow('роли')
+  expect(() => inspect(dialog, 0, null, defaults)).toThrow('роли')
 })
 
-it('готовит к проверке и обычный диалог с быстрым ответом, и чаты с одной стороной', async () => {
+it('готовит к проверке и обычный диалог с быстрым ответом, и чаты с одной стороной', () => {
   const chat = previewTelegram({
     id: 21,
     messages: ['Когда доставка?', 'Завтра', 'Спасибо!'].map((text, i) => ({
@@ -76,13 +74,13 @@ it('готовит к проверке и обычный диалог с быс�
       text,
     })),
   })
-  expect(await inspect(chat, 0, 'B', defaults)).toMatchObject({
+  expect(inspect(chat, 0, 'B', defaults)).toMatchObject({
     waits: [1],
     fragment: [{ role: 'client' }, { role: 'business' }, { role: 'client' }],
   })
   const single = conversation(1, 'Спасибо!')
   for (const business of ['A', null]) {
-    expect(await inspect(single, 1, business, defaults)).toMatchObject({
+    expect(inspect(single, 1, business, defaults)).toMatchObject({
       waits: [],
       fragment: [{ id: 1, text: 'Спасибо!', role: business ? 'business' : 'client' }],
     })
@@ -102,9 +100,9 @@ function conversation(length: number, first = 'Не беру, слишком д�
   })
 }
 
-it('включает все 50 сообщений по порядку и видит причину отказа в начале чата', async () => {
+it('включает все 50 сообщений по порядку и видит причину отказа в начале чата', () => {
   const full = conversation(50)
-  const item = await inspect(full, 0, 'B', defaults)
+  const item = inspect(full, 0, 'B', defaults)
   if (!item) throw new Error()
   expect(item.tooLong).toBe(false)
   expect(item.waits).toEqual(Array(25).fill(1))
@@ -119,28 +117,24 @@ it('включает все 50 сообщений по порядку и вид�
   expect(isRisk({ ...item, decision: { ...decision, evidence: [1, 50] } })).toBe(true)
 })
 
-it('исключает чат из 51 сообщения из расчётов, кеша и проверки даже при сужении периода', async () => {
-  const item = await inspect(conversation(50), 0, 'B', defaults)
-  if (!item) throw new Error()
-  await remember(item.key, { ...decision, evidence: [1] })
+it('исключает чат из 51 сообщения из расчётов и проверки даже при сужении периода', () => {
   const long = conversation(51)
-  const skipped = await inspect(long, 0, 'B', defaults)
+  const skipped = inspect(long, 0, 'B', defaults)
   if (!skipped) throw new Error()
   expect(skipped).toMatchObject({
     tooLong: true,
     waits: [],
     fragment: [],
     ids: [],
-    key: '',
   })
   expect(isRisk(skipped)).toBe(false)
-  const filtered = await inspect(long, 0, 'B', { ...defaults, to: '2026-02-02' })
+  const filtered = inspect(long, 0, 'B', { ...defaults, to: '2026-02-02' })
   expect(filtered).toEqual(skipped)
   expect(filtered?.decision).toBeUndefined()
-  expect(await inspect(long, 0, 'B', { ...defaults, to: '2026-02-01' })).toBeUndefined()
+  expect(inspect(long, 0, 'B', { ...defaults, to: '2026-02-01' })).toBeUndefined()
 })
-it('не записывает молчание, покупку и неопределённые исходы в потери', async () => {
-  const item = await inspect(dialog, 0, 'B', defaults)
+it('не записывает молчание, покупку и неопределённые исходы в потери', () => {
+  const item = inspect(dialog, 0, 'B', defaults)
   if (!item) throw new Error()
   expect(isRisk(item)).toBe(false)
   const lost = { ...item, decision }
@@ -152,18 +146,12 @@ it('не записывает молчание, покупку и неопред
   ].map((d) => ({ ...item, decision: d }))
   expect(categories([lost, similar, ...ignored])).toEqual([[lost, similar]])
 })
-it('маскирует контакты в копии и сверяет кеш с исходными данными и номерами', async () => {
+it('маскирует контакты в копии и отклоняет отсутствующий номер сообщения', () => {
   const input = 'Тест Имя +7 (000) 000-00-00 test@example.org @user https://example.org'
   expect(redact(input, ['Имя'])).not.toMatch(/Имя|example|000|user/)
   const original = structuredClone(dialog)
-  const item = await inspect(dialog, 0, 'B', defaults)
+  const item = inspect(dialog, 0, 'B', defaults)
   if (!item) throw new Error()
   expect(dialog).toEqual(original)
-  await remember(item.key, { ...decision, evidence: [6] })
-  expect((await inspect(dialog, 0, 'B', defaults))?.decision).toBeUndefined()
-  await remember(item.key, decision)
-  expect(await inspect(dialog, 0, 'B', defaults)).toMatchObject({ cached: true, decision })
-  const changed = structuredClone(dialog)
-  changed.messages.pop()
-  expect((await inspect(changed, 0, 'B', defaults))?.cached).toBeUndefined()
+  expect(isRisk({ ...item, decision: { ...decision, evidence: [4, 6] } })).toBe(false)
 })

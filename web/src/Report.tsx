@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { batchSize, fragmentSize, messageLength } from '../../shared/ai'
 import { batches, type Session } from './aiClient'
 import { categories, type Finding, isRisk, type Selection } from './analysis/audit'
-import { remember } from './cache'
 import type { Dialog } from './import/tables'
 
 type Props = {
@@ -23,7 +22,9 @@ function outcome(f: Finding) {
 }
 
 export function Report({ initial, dialogs, selection, session, skipped, back, onReset }: Props) {
-  const [results, setResults] = useState(() => initial.filter((item) => !item.tooLong))
+  const baseline = useMemo(() => initial.filter((item) => !item.tooLong), [initial])
+  const [results, setResults] = useState(baseline)
+  const [rerun, setRerun] = useState(false)
   const tooLong = initial.filter((item) => item.tooLong)
   const [ticket, setTicket] = useState('')
   const [filter, setFilter] = useState<number[]>()
@@ -43,11 +44,10 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
     [session],
   )
 
-  const { queue, plan } = useMemo(() => {
-    const queue = results.filter((item) => !item.decision)
-    return { queue, plan: batches(queue, session.remaining) }
-  }, [results, session.remaining])
-  const checked = results.length - queue.length
+  const pending = useMemo(() => results.filter((item) => !item.decision), [results])
+  const queue = rerun ? baseline : pending
+  const plan = useMemo(() => batches(queue, session.remaining), [queue, session.remaining])
+  const checked = results.length - pending.length
   const requests: Finding[][] = []
   let available = 0
   for (const batch of plan) {
@@ -72,7 +72,6 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
     stopped.current = false
     setConsent(false)
     setNotice('')
-    let saved = true
     let skippedResults = 0
     try {
       for (const [i, batch] of requests.entries()) {
@@ -85,26 +84,25 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
         if (stopped.current) break
         skippedResults += batch.length - decisions.size
         const updates = new Map<number, Finding>()
-        const writes = []
         for (const [position, decision] of decisions) {
           const row = batch[position]
           if (!row) continue
           updates.set(row.index, { ...row, decision })
-          writes.push(remember(row.key, decision))
         }
-        setResults((previous) => previous.map((f) => updates.get(f.index) ?? f))
-        if ((await Promise.all(writes)).includes(false)) saved = false
+        // Сохраняем предыдущий отчёт до первого успешного ответа новой проверки.
+        const replace = rerun && i === 0
+        if (replace) {
+          setFilter(undefined)
+          setPage(0)
+          setRerun(false)
+        }
+        setResults((previous) =>
+          (replace ? baseline : previous).map((f) => updates.get(f.index) ?? f),
+        )
       }
-      if (!stopped.current)
+      if (!stopped.current && skippedResults)
         setNotice(
-          [
-            skippedResults
-              ? `Диалогов без подтверждённой оценки — ${skippedResults}. Автоматически повторять запросы не будем.`
-              : '',
-            saved ? '' : 'Не все оценки удалось сохранить. Они доступны до закрытия.',
-          ]
-            .filter(Boolean)
-            .join(' '),
+          `Диалогов без подтверждённой оценки — ${skippedResults}. Автоматически повторять запросы не будем.`,
         )
     } catch (error) {
       if (!stopped.current) setNotice(error instanceof Error ? error.message : 'ИИ недоступен.')
@@ -255,19 +253,34 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
               <h2 className="text-xl font-extrabold">Проверка с ИИ</h2>
               {checked > 0 && (
                 <p role="status" className="mt-2 font-semibold">
-                  {queue.length > 0 && 'Частичный анализ · '}
+                  {pending.length > 0 && 'Частичный анализ · '}
                   Проверено диалогов — {checked} из {results.length}
                 </p>
               )}
-              {results.some((r) => r.cached) && (
-                <p className="mt-2 text-sm text-emerald-800">
-                  Восстановлено из кеша — {results.filter((r) => r.cached).length}
-                </p>
+              {checked > 0 && !busy && session.remaining > 0 && (
+                <button
+                  type="button"
+                  className="link mt-3 underline"
+                  onClick={() => {
+                    setRerun(!rerun)
+                    setConsent(false)
+                    setNotice('')
+                    setLimit(session.remaining * batchSize)
+                  }}
+                >
+                  {rerun ? 'Отменить повторный разбор' : 'Разобрать заново'}
+                </button>
               )}
-              {queue.length > 0 &&
-                !busy &&
+              {!busy &&
+                (queue.length > 0 || !session.remaining) &&
                 (session.remaining > 0 ? (
                   <>
+                    {rerun && (
+                      <p className="note mt-3">
+                        После первого ответа ИИ все прежние оценки будут сброшены. Повторный разбор
+                        расходует лимит запросов.
+                      </p>
+                    )}
                     <label className="field mt-4">
                       Сколько диалогов проверить
                       <select
@@ -299,7 +312,7 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
                       {messageLength} символов из каждой реплики. Лимит — {fragmentSize} сообщений
                       на чат и до {batchSize} чатов на запрос в зависимости от объёма текста.
                       Проверьте фрагменты — автоматическая обработка может пропустить имена и
-                      контакты. Оценки сохраняются в браузере.
+                      контакты. Оценки доступны только в этом отчёте.
                     </p>
                     <details className="my-3 text-sm">
                       <summary>Проверить отправляемые фрагменты</summary>
@@ -341,7 +354,8 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
                   </>
                 ) : (
                   <p className="mt-3 text-amber-900">
-                    Лимит запросов исчерпан. Локальные показатели сохранены.
+                    Лимит запросов для этой загрузки исчерпан. Для нового разбора загрузите файл ещё
+                    раз.
                   </p>
                 ))}
               {progress && (

@@ -1,16 +1,13 @@
-import 'fake-indexeddb/auto'
 import { afterEach, expect, it, vi } from 'vitest'
 import { budget, fragmentSchema } from '../../../shared/ai'
 import { batches, Session } from '../aiClient'
 import { defaults, inspect } from '../analysis/audit'
 import { commonSenders } from '../analysis/dialog'
-import { clearCache, remember } from '../cache'
 import { demoFile } from './demoAudit'
 import { readSource } from './tables'
 
-afterEach(async () => {
+afterEach(() => {
   vi.unstubAllGlobals()
-  await clearCache()
 })
 
 async function load(file = demoFile()) {
@@ -59,16 +56,13 @@ it('готовит два запроса и после согласия испо
   })
   vi.stubGlobal('fetch', fetch)
   const { dialogs } = await load()
-  const findings = await Promise.all(
-    dialogs.map(async (dialog, index) => {
-      const row = await inspect(dialog, index, 'user2', defaults)
-      if (!row) throw new Error(dialog.title)
-      expect(row.decision).toBeUndefined()
-      expect(row.key).not.toBe('')
-      expect(fragmentSchema.parse(row.fragment)).toHaveLength(dialog.messages.length)
-      return row
-    }),
-  )
+  const findings = dialogs.map((dialog, index) => {
+    const row = inspect(dialog, index, 'user2', defaults)
+    if (!row) throw new Error(dialog.title)
+    expect(row.decision).toBeUndefined()
+    expect(fragmentSchema.parse(row.fragment)).toHaveLength(dialog.messages.length)
+    return row
+  })
   const plan = batches(findings)
   expect(plan.map((batch) => batch.length)).toEqual([20, 10])
   const session = new Session()
@@ -91,25 +85,31 @@ it('готовит два запроса и после согласия испо
   expect(session.remaining).toBe(budget - 2)
 })
 
-it('переиспользует оценку между демо и ручной загрузкой только при совпадении текста и ролей', async () => {
+it('при повторной загрузке того же файла запрашивает новую оценку только после согласия', async () => {
   const file = demoFile()
   const uploaded = new File([await file.arrayBuffer()], 'upload.json', { type: file.type })
   const dialog = (await load(file)).dialogs[1]
   const copy = (await load(uploaded)).dialogs[1]
   if (!dialog || !copy) throw new Error()
-  const item = await inspect(dialog, 1, 'user2', defaults)
-  if (!item) throw new Error()
-  const decision = {
-    outcome: 'unknown',
-    category: 'Неясно',
-    intent: 'Заказ',
-    reason: 'Сохранённая оценка',
-    evidence: [1],
-    confidence: 0.8,
+  let calls = 0
+  vi.stubGlobal('fetch', async () =>
+    Response.json({
+      outcome: 'unknown',
+      category: 'Неясно',
+      intent: 'Заказ',
+      reason: `Проверка ${++calls}`,
+      evidence: [1],
+      confidence: 0.8,
+    }),
+  )
+  for (const [i, source] of [dialog, copy].entries()) {
+    const item = inspect(source, 1, 'user2', defaults)
+    if (!item) throw new Error()
+    expect(item.decision).toBeUndefined()
+    const session = new Session()
+    await expect(session.analyzeBatch([item.fragment], false)).rejects.toThrow('согласие')
+    expect(calls).toBe(i)
+    const result = await session.analyzeBatch([item.fragment], true)
+    expect(result.get(0)?.reason).toBe(`Проверка ${i + 1}`)
   }
-  await remember(item.key, decision)
-  expect(await inspect(copy, 1, 'user2', defaults)).toMatchObject({ cached: true, decision })
-  expect((await inspect(copy, 1, 'client1', defaults))?.decision).toBeUndefined()
-  copy.messages.pop()
-  expect((await inspect(copy, 1, 'user2', defaults))?.decision).toBeUndefined()
 })

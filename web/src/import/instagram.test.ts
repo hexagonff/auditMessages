@@ -57,7 +57,7 @@ it('узнаёт JSON Instagram по полям, сохраняет миллис
   ])
   const [dialog] = data.dialogs
   if (!dialog) throw new Error()
-  expect((await inspect(dialog, 0, 'Магазин', defaults))?.waits).toEqual([4])
+  expect(inspect(dialog, 0, 'Магазин', defaults)?.waits).toEqual([4])
 })
 
 it('восстанавливает байты UTF-8 в именах, заголовках и тексте, не меняет обычный Unicode', async () => {
@@ -119,7 +119,7 @@ it('объединяет части по диалогу, исключает по
       [1, 'Магазин'],
     ]),
   )
-  expect((await inspect(unanswered, 1, business.id, defaults))?.waits).toEqual([])
+  expect(inspect(unanswered, 1, business.id, defaults)?.waits).toEqual([])
   const tables = await readSource(file, true)
   if (!Array.isArray(tables) || !tables[0]) throw new Error()
   const [table] = tables

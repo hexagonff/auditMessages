@@ -1,6 +1,6 @@
 import { mappingSchema, sampleSchema } from '../../../shared/ai'
 import { type Finding, inspect } from '../analysis/audit'
-import { keyFor, lookup } from '../cache'
+import { lookup, mappingKey } from '../cache'
 import { demoFile } from './demoAudit'
 import type { Choice, Jobs } from './jobs'
 import { checkMapping, describe, guess, normalize } from './mapping'
@@ -12,7 +12,7 @@ let sourceFile: File | undefined
 let original: Dataset | undefined
 
 async function preview(table: Table): Promise<Choice> {
-  const key = await keyFor('mapping', [table.name, table.headers])
+  const key = await mappingKey([table.name, table.headers])
   const cached = mappingSchema.safeParse(await lookup(key))
   let rule = guess(table.headers)
   let saved = false
@@ -64,7 +64,7 @@ async function run(job: Job) {
     for (const [index, business] of job.input.selection) {
       const dialog = data?.dialogs[index]
       if (!dialog) throw new Error('Проверьте выбор диалогов.')
-      const result = await inspect(dialog, index, business, job.input.settings)
+      const result = inspect(dialog, index, business, job.input.settings)
       if (!result) continue
       findings.push(result)
     }

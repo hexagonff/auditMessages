@@ -176,7 +176,7 @@ export async function instagramZip(file: File, asTable: boolean) {
   const parts: Part[] = []
   let skippedFiles = 0
   const decoder = new TextDecoder('utf-8', { fatal: true })
-  // Сначала старые части чата, чтобы порядок файлов в ZIP не менял ID и ключ кеша.
+  // Сначала старые части чата, чтобы порядок файлов в ZIP не менял ID сообщений.
   const paths = Object.keys(files)
   const partNumber = (path: string) => Number(path.match(/_(\d+)\.json$/i)?.[1])
   paths.sort((a, b) => partNumber(b) - partNumber(a))

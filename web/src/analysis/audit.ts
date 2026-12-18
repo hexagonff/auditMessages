@@ -1,13 +1,11 @@
 import {
   type Decision,
-  decisionSchema,
   type Fragment,
   fragmentSize,
   messageLength,
   supported,
 } from '../../../shared/ai'
 import type { Message } from '../../../shared/message'
-import { keyFor, lookup } from '../cache'
 import type { Dialog } from '../import/tables'
 
 export type Settings = { from: string; to: string }
@@ -19,9 +17,7 @@ export type Finding = {
   tooLong: boolean
   fragment: Fragment
   ids: string[]
-  key: string
   decision?: Decision
-  cached?: boolean
 }
 
 export function redact(text: string, names: string[]) {
@@ -61,12 +57,12 @@ function responseTimes(rows: Message[]) {
   return waits
 }
 
-export async function inspect(
+export function inspect(
   dialog: Dialog,
   index: number,
   business: string | null,
   settings: Settings,
-): Promise<Finding | undefined> {
+): Finding | undefined {
   if (
     dialog.participants.length > 2 ||
     (business !== null && !dialog.participants.some((p) => p.id === business)) ||
@@ -79,7 +75,7 @@ export async function inspect(
   // Лимит относится ко всему чату в файле, даже если период короче.
   if (dialog.messages.length > fragmentSize) {
     if (!dialog.messages.some(inPeriod)) return
-    return { index, tooLong: true, waits: [], fragment: [], ids: [], key: '' }
+    return { index, tooLong: true, waits: [], fragment: [], ids: [] }
   }
   const rows: Message[] = dialog.messages.filter(inPeriod).map((row) => ({
     ...row,
@@ -92,7 +88,6 @@ export async function inspect(
     tooLong: false,
     fragment: [],
     ids: [],
-    key: '',
   }
   const names = [...new Set(dialog.participants.flatMap((p) => [p.name, p.id]))]
   for (const [i, row] of rows.entries()) {
@@ -102,12 +97,6 @@ export async function inspect(
       text: redact(row.text, names),
     })
     finding.ids.push(row.id)
-  }
-  finding.key = await keyFor('decision', [rows, finding.fragment])
-  const cached = decisionSchema.safeParse(await lookup(finding.key))
-  if (cached.success && supported(cached.data, finding.fragment)) {
-    finding.decision = cached.data
-    finding.cached = true
   }
   return finding
 }
