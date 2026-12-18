@@ -4,9 +4,9 @@ import { z } from 'zod'
 import {
   analyzeRequest,
   batchRequest,
-  decisionSchema,
   mappingSchema,
   maxAnalysisBytes,
+  modelDecisionSchema,
   normalizeRequest,
   supported,
   validColumns,
@@ -63,7 +63,7 @@ app.on(
       const results = verifiedResults(raw, data.dialogs, 'model')
       if (results.length) return c.json({ results })
     } else {
-      const output = decisionSchema.safeParse(await infer(AI, { messages: data.messages }))
+      const output = modelDecisionSchema.safeParse(await infer(AI, { messages: data.messages }))
       if (output.success && supported(output.data, data.messages)) return c.json(output.data)
     }
     return c.json(error('Не удалось проверить результат ИИ.'), 502)

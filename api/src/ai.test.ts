@@ -78,10 +78,46 @@ it('задаёт одинаковые границы категорий для �
     expect(prompt.content).toContain('«Нет вечерней доставки»')
     expect(prompt.content).toContain('«Дорогая доставка»')
     expect(prompt.content).toContain('«Неудобные часы работы магазина»')
+    expect(prompt.content).toContain('"outcome":"lost","refusal":"точная цитата отказа клиента"')
     expect(prompt.content).not.toContain(messages[0]?.text)
   }
   expect(batch.content).toContain('Никогда не переноси факты')
   expect(columns.content).not.toContain('category')
+})
+it('дополняет пустую категорию только для покупки и неизвестного исхода, проверяя доказательства', async () => {
+  const { send, run } = harness()
+  const chat = [
+    { id: 1, role: 'client', text: 'Заказ оплатил.' },
+    { id: 2, role: 'business', text: 'Оплату получили.' },
+  ]
+  const won = { ...verdict, outcome: 'won', category: '', reason: 'Оплата прошла', refusal: '' }
+  run.mockResolvedValueOnce({ response: won })
+  expect(await (await send({ messages: chat })).json()).toEqual({ ...won, category: 'Неясно' })
+  const unknown = { ...won, outcome: 'unknown', reason: 'Нет ответа', category: null }
+  const dialogs = [
+    chat,
+    [{ id: 1, role: 'client', text: 'Есть доставка?' }],
+    messages,
+    messages,
+    chat,
+  ]
+  run.mockResolvedValueOnce({
+    response: {
+      results: [
+        { ...won, dialogId: 1 },
+        { ...unknown, dialogId: 2, evidence: [fragmentSize + 1] },
+        { ...verdict, dialogId: 3, refusal: '', evidence: [2 * fragmentSize + 1] },
+        { ...verdict, dialogId: 4, category: '', evidence: [3 * fragmentSize + 1] },
+        { ...won, dialogId: 5, evidence: [1] },
+      ],
+    },
+  })
+  expect(await (await send({ dialogs })).json()).toEqual({
+    results: [
+      { ...won, dialogId: 1, category: 'Неясно' },
+      { ...unknown, dialogId: 2, category: 'Неясно' },
+    ],
+  })
 })
 it('принимает 50 сообщений и отклоняет 51 до вызова модели для одного чата и пакета', async () => {
   const { send, run } = harness()

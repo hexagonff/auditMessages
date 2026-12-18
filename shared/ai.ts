@@ -73,6 +73,18 @@ export const decisionSchema = z.strictObject({
   refusal: z.string().trim().max(160).optional(),
 })
 export type Decision = z.infer<typeof decisionSchema>
+
+// У покупки и неопределённого исхода нет причины отказа. Остальные поля проверяем как обычно.
+function fillCategory(value: unknown) {
+  if (!value || typeof value !== 'object' || !('outcome' in value)) return value
+  if (value.outcome !== 'won' && value.outcome !== 'unknown') return value
+  const category = 'category' in value ? value.category : undefined
+  if (category == null || (typeof category === 'string' && !category.trim()))
+    return { ...value, category: 'Неясно' }
+  return value
+}
+export const modelDecisionSchema = z.preprocess(fillCategory, decisionSchema)
+
 export function supported(decision: Decision, rows: Fragment) {
   if (!decision.evidence.every((id) => rows[id - 1]?.id === id)) return false
   if (decision.outcome !== 'lost') return true
@@ -95,17 +107,20 @@ export const batchRequest = z.strictObject({
 const dialogId = z.int().min(1).max(batchSize)
 const resultId = z.object({ dialogId })
 const batchItem = decisionSchema.extend({ dialogId })
-const modelItem = batchItem.extend({
-  evidence: z
-    .array(
-      z
-        .int()
-        .min(1)
-        .max(batchSize * fragmentSize),
-    )
-    .min(1)
-    .max(fragmentSize),
-})
+const modelItem = z.preprocess(
+  fillCategory,
+  batchItem.extend({
+    evidence: z
+      .array(
+        z
+          .int()
+          .min(1)
+          .max(batchSize * fragmentSize),
+      )
+      .min(1)
+      .max(fragmentSize),
+  }),
+)
 const envelope = z.strictObject({ results: z.array(z.unknown()).min(1).max(batchSize) })
 
 // У модели номера реплик уникальны во всём пакете. В браузере они локальны для чата.
