@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["web/src", "api/src", "shared", "web/vite.config.ts", "api/vite.config.ts"]
+  "include": ["web/src", "api/src", "shared", "web/vite.config.ts", "web/cloudflare.config.ts", "api/vite.config.ts"]
 }

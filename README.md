@@ -61,6 +61,9 @@ chat_id,id,sender,time,text
 | `npm run typecheck` | Проверить типы TypeScript |
 | `npm test` | Выполнить тесты Vitest |
 | `npm run build` | Проверить типы и собрать клиент в `web/dist`, API в `api/dist` |
+| `npm run build:cloudflare` | Собрать сайт и API в `web/.cloudflare/output` без публикации |
 | `npm run check` | Запустить линтер, тесты и сборку с проверкой типов |
+
+Для проверки сборки Cloudflare используйте Node.js 24.22+ из ветки 24. После `npm run build:cloudflare` перейдите в каталог `web` и выполните `npx cf deploy --prebuilt --mode cloudflare --dry-run`. В отчёте должны быть привязки `AI` и `LIMITS`. Ключ из локального `.env.local` для этой сборки не нужен.
 
 Разработка ведётся в `dev`. Пуш и деплой требуют отдельных явных согласований с владельцем проекта. См. [правила работы](AGENTS.md), [архитектуру](ARCHITECTURE.md) и [план продукта](PRODUCT.md).

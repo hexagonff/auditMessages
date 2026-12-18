@@ -5,6 +5,7 @@ coverage/
 *.tsbuildinfo
 .vite/
 .wrangler/
+.cloudflare/
 .cache/
 *.log
 
