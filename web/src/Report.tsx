@@ -360,8 +360,17 @@ export function Report({ initial, dialogs, selection, session, skipped, back, on
                 ))}
               {progress && (
                 <>
-                  <p role="status" className="mt-4 font-bold">
+                  <p role="status" className="mt-4 flex items-center gap-3 font-bold">
                     Запрос {progress.current} из {progress.total}
+                    <span aria-hidden="true" className="inline-flex gap-1">
+                      {[0, 1, 2].map((i) => (
+                        <span
+                          key={i}
+                          className="size-2 rounded-full bg-accent motion-safe:animate-bounce"
+                          style={{ animationDelay: `${i * 150}ms` }}
+                        />
+                      ))}
+                    </span>
                   </p>
                   <button
                     type="button"
