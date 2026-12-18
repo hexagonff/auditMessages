@@ -26,7 +26,8 @@ type Props = {
 }
 
 export function DialogPreview({ data, onReset, task, session, edit, saved }: Props) {
-  const { dialogs, skipped, telegram } = data
+  const { dialogs, skipped, telegram, instagram } = data
+  const skippedChats = telegram?.skippedChats ?? instagram?.skippedChats ?? 0
   const [index, setIndex] = useState(0)
   const [page, setPage] = useState(0)
   const [selection, setSelection] = useState<Selection>(() => new Map())
@@ -119,10 +120,16 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
           {editError}
         </p>
       )}
-      {telegram && telegram.skippedChats > 0 && (
+      {instagram && instagram.skippedFiles > 0 && (
         <p className="mt-4 text-amber-900">
-          Пропущено чатов — {telegram.skippedChats}. Учитываем только уникальные личные диалоги с
-          текстовыми сообщениями и не более чем двумя участниками.
+          Не удалось прочитать файлов Instagram — {instagram.skippedFiles}. Часть переписки может
+          отсутствовать.
+        </p>
+      )}
+      {skippedChats > 0 && (
+        <p className="mt-4 text-amber-900">
+          Пропущено чатов — {skippedChats}. Учитываем только уникальные личные диалоги с текстовыми
+          сообщениями и не более чем двумя участниками.
         </p>
       )}
       {skipped > 0 && (
@@ -159,6 +166,7 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
           <p className="text-xl font-extrabold wrap-anywhere sm:text-2xl">{sender.name}</p>
         )}
         {sender.id === telegram?.ownerId && <p className="note">Владелец выгрузки Telegram</p>}
+        {instagram && <p className="note">Instagram · Проверьте имя в выбранных чатах</p>}
         {!quick && (
           <p className="note">
             Участвует в {sender.indices.length} из {dialogs.length} чатов
@@ -312,9 +320,11 @@ export function DialogPreview({ data, onReset, task, session, edit, saved }: Pro
         )}
       </div>
       <p className="mt-2 mb-5 text-muted max-sm:text-sm" aria-live="polite">
-        {telegram &&
+        {instagram && 'Instagram · '}
+        {telegram && multiple && 'Telegram · '}
+        {(instagram || telegram) &&
           multiple &&
-          `Telegram · Сообщений — ${dialogs.reduce((n, d) => n + d.messages.length, 0)}. `}
+          `Сообщений — ${dialogs.reduce((n, d) => n + d.messages.length, 0)}. `}
         {multiple
           ? `Выбрано ${selection.size} из ${dialogs.length}`
           : `Текстовых сообщений — ${count}`}

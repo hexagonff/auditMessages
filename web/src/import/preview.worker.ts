@@ -8,7 +8,7 @@ import { type Dataset, readSource, type Table } from './tables'
 
 let tables: Table[] = []
 let data: Dataset | undefined
-let telegramFile: File | undefined
+let sourceFile: File | undefined
 let original: Dataset | undefined
 
 async function preview(table: Table): Promise<Choice> {
@@ -46,17 +46,17 @@ async function run(job: Job) {
       return { choices: await Promise.all(source.map(preview)) }
     }
     data = source
-    telegramFile = file
+    sourceFile = file
     return { choices: [], data }
   }
   if (job.method === 'remap') {
-    if (!telegramFile) throw new Error('Нет файла для подбора полей.')
-    const source = await readSource(telegramFile, true)
+    if (!sourceFile) throw new Error('Нет файла для подбора полей.')
+    const source = await readSource(sourceFile, true)
     if (!Array.isArray(source)) throw new Error('Не удалось прочитать таблицу сообщений.')
     const choices = await Promise.all(source.map(preview))
     original = data
     tables = source
-    telegramFile = undefined
+    sourceFile = undefined
     return choices
   }
   if (job.method === 'audit') {
@@ -76,13 +76,12 @@ async function run(job: Job) {
   const { rule } = job.input
   const { headers } = table
   // При подтверждении штатных полей сохраняем имена, названия чатов и владельца выгрузки.
+  const fields = original?.instagram
+    ? ['chat_id', 'message_id', 'content', 'timestamp_ms', 'sender_name']
+    : ['↑.id', 'id', 'text', 'date_unixtime', 'from_id']
+  const columns = [rule.chat, rule.id, rule.text, rule.time, rule.sender]
   data =
-    original &&
-    headers[rule.chat] === '↑.id' &&
-    headers[rule.id] === 'id' &&
-    headers[rule.text] === 'text' &&
-    headers[rule.time] === 'date_unixtime' &&
-    headers[rule.sender] === 'from_id'
+    original && columns.every((column, i) => headers[column] === fields[i])
       ? original
       : normalize(table, rule)
   return data

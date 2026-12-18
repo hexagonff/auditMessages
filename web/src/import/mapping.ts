@@ -58,6 +58,7 @@ export function guess(headers: string[]): Mapping {
       'fromid',
       'author',
       'sender',
+      'sendername',
       'from',
       'отправитель',
       'автор',
@@ -65,6 +66,7 @@ export function guess(headers: string[]): Mapping {
     ),
     time: find(
       'timestamp',
+      'timestampms',
       'dateunixtime',
       'datetime',
       'date',

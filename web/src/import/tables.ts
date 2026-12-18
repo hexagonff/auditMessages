@@ -1,5 +1,6 @@
 import Papa from 'papaparse'
 import { maxFields } from '../../../shared/ai'
+import { instagramSource, instagramZip, isInstagram } from './instagram'
 import { previewTelegram, previewTelegramList, telegramColumns } from './telegram'
 
 export type Table = {
@@ -14,6 +15,7 @@ export type Dataset = {
   dialogs: Dialog[]
   skipped: number
   telegram?: { ownerId?: string; skippedChats: number }
+  instagram?: { skippedChats: number; skippedFiles: number }
 }
 
 function sheet(lines: string[][], excel: boolean): Table {
@@ -116,6 +118,7 @@ function telegramTables(chats: unknown[]) {
 
 export async function readSource(file: File, asTable = false): Promise<Table[] | Dataset> {
   if (file.size > 5 * 1024 * 1024) throw new Error('Выберите файл размером до 5 МБ.')
+  if (/\.zip$/i.test(file.name)) return instagramZip(file, asTable)
   if (/\.xlsx$/i.test(file.name)) {
     try {
       const { excelRows } = await import('./xlsx')
@@ -169,6 +172,7 @@ export async function readSource(file: File, asTable = false): Promise<Table[] |
     const dialog = previewTelegram(source)
     return { dialogs: [dialog], skipped: dialog.skipped }
   }
+  if (isInstagram(source)) return instagramSource([{ thread: source, folder: '' }], asTable)
   const tables = jsonTables(source)
   if (!tables.length)
     throw new Error('В JSON не найден массив записей с отправителем, текстом и датой.')

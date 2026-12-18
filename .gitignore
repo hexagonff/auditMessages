@@ -26,6 +26,7 @@ ChatExport_*/
 result.json
 telegram_result*.json
 messages_*.json
+message_*.json
 *.zip
 
 # Editor and OS files

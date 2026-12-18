@@ -115,13 +115,13 @@ export default function App() {
                 Как быстро вы отвечаете клиентам?
               </h1>
               <p className="mt-6 max-w-md text-lg leading-relaxed text-muted">
-                Загрузите переписки из Telegram или CRM. Посмотрите, сколько клиенты ждали ответа, и
-                разберите причины отказов с ИИ.
+                Загрузите переписки из Telegram, Instagram или CRM. Посмотрите, сколько клиенты
+                ждали ответа, и разберите причины отказов с ИИ.
               </p>
               <input
                 ref={file}
                 type="file"
-                accept=".json,.csv,.xlsx,application/json,text/csv"
+                accept=".json,.zip,.csv,.xlsx,application/json,application/zip,text/csv"
                 hidden
                 onChange={(event) => {
                   const picked = event.target.files?.[0]
@@ -154,7 +154,7 @@ export default function App() {
                 </button>
               </div>
               <p className="mt-4 text-sm text-muted">
-                Telegram JSON, таблица JSON, CSV или XLSX · до 5 МБ
+                Telegram JSON, Instagram JSON или ZIP, таблицы JSON, CSV и XLSX · до 5 МБ
               </p>
               {state.mode === 'error' && (
                 <p role="alert" className="mt-4 font-semibold text-red-800">
@@ -212,18 +212,35 @@ export default function App() {
       >
         <div className="flex items-center justify-between gap-4">
           <h2 id="export-heading" className="text-xl font-extrabold">
-            Экспорт из Telegram Desktop
+            Как выгрузить чат
           </h2>
           <button type="button" aria-label="Закрыть" onClick={() => help.current?.close()}>
             <X />
           </button>
         </div>
-        <ol className="mt-5 list-decimal space-y-3 pl-5 text-muted">
+        <h3 className="mt-5 font-bold">Telegram Desktop</h3>
+        <ol className="mt-2 list-decimal space-y-3 pl-5 text-muted">
           <li>Для одного чата выберите в его меню «Экспорт истории чата».</li>
           <li>Для нескольких чатов экспортируйте данные Telegram с личными переписками.</li>
           <li>Отключите медиафайлы и выберите формат JSON. Лимит файла — 5 МБ.</li>
           <li>
             Загрузите <b>result.json</b>, проверьте аккаунт бизнеса и исключите личные чаты.
+          </li>
+        </ol>
+        <h3 className="mt-5 font-bold">Instagram</h3>
+        <ol className="mt-2 list-decimal space-y-3 pl-5 text-muted">
+          <li>
+            В Центре аккаунтов выберите профиль Instagram и запросите экспорт сообщений на
+            устройство в формате JSON.
+          </li>
+          <li>
+            Загрузите ZIP до 5 МБ. Если архив больше, соберите отдельный ZIP из файлов{' '}
+            <b>message_1.json</b>, <b>message_2.json</b> и других частей нужных чатов. Сохраните
+            папки диалогов.
+          </li>
+          <li>
+            Для одной части чата можно загрузить сам JSON. Проверьте имена участников и выберите
+            аккаунт бизнеса.
           </li>
         </ol>
         <h3 className="mt-5 font-bold">Выгрузка из CRM</h3>

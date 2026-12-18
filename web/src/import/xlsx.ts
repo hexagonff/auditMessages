@@ -1,44 +1,15 @@
-import { Unzip, UnzipInflate, zipSync } from 'fflate'
+import { zipSync } from 'fflate'
 import { read, utils } from 'xlsx'
 import { maxFields } from '../../../shared/ai'
+import { unzipSelected } from './zip'
 
-// Передаём SheetJS только проверенные части книги. Размеры из каталога ZIP ненадёжны.
+// Передаём SheetJS только проверенные части книги.
 function workbook(bytes: Uint8Array) {
-  const files: Record<string, Uint8Array> = Object.create(null)
-  let remaining = 16 * 1024 * 1024
-  let entries = 0
-  const unzip = new Unzip((file) => {
-    if (++entries > 256) throw new Error()
-    if (
-      !/^(\[Content_Types\]\.xml|_rels\/\.rels|(?:xl|docProps)\/[\w./-]+\.(?:xml|rels))$/.test(
-        file.name,
-      ) ||
-      file.name.includes('..')
-    )
-      return
-    const chunks: Uint8Array[] = []
-    let length = 0
-    file.ondata = (error, chunk, last) => {
-      if (error) throw error
-      remaining -= chunk.byteLength
-      if (remaining < 0) throw new Error()
-      length += chunk.byteLength
-      chunks.push(chunk)
-      if (!last) return
-      const part = new Uint8Array(length)
-      let pos = 0
-      for (const block of chunks) {
-        part.set(block, pos)
-        pos += block.byteLength
-      }
-      files[file.name] = part
-    }
-    file.start()
-  })
-  unzip.register(UnzipInflate)
-  for (let offset = 0; offset < bytes.length; offset += 1024) {
-    unzip.push(bytes.subarray(offset, offset + 1024), offset + 1024 >= bytes.length)
-  }
+  const files = unzipSelected(
+    bytes,
+    /^(\[Content_Types\]\.xml|_rels\/\.rels|(?:xl|docProps)\/[\w./-]+\.(?:xml|rels))$/,
+    256,
+  )
   if (!files['xl/workbook.xml']) throw new Error()
   return zipSync(files, { level: 0 })
 }
